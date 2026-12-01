@@ -20,11 +20,11 @@ html,body{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSystemFont,
    const r=await fetch('https://wjzadmeshuxgsidjlgui.supabase.co/functions/v1/theking-gym?app=1',{cache:'no-store'});
    if(!r.ok) throw new Error('HTTP '+r.status);
    let h=await r.text();
-   // Add the site's visual theme after the app's own styles, without touching its logic.
-   if (/<\\/head>/i.test(h)) {
-     h=h.replace(/<\\/head>/i,'<link rel="stylesheet" href="/tk-brand.css?v=20261202-1"></head>');
-   }
-   h=h.replace(/(<meta\\s+name=["']theme-color["']\\s+content=["'])#[0-9a-fA-F]{6}/i,'$1#0d0b0f');
+   // Inject the brand stylesheet last; app behavior remains unchanged.
+   const brandLink='<link rel="stylesheet" href="/tk-brand.css?v=20261202-2">';
+   if(h.includes('</head>'))h=h.replace('</head>',brandLink+'</head>');
+   h=h.replace('name="theme-color" content="#f5f5f7"',
+               'name="theme-color" content="#0d0b0f"');
    document.open(); document.write(h); document.close();
  }catch(e){
    document.body.innerHTML='<div class="wrap"><div class="card"><b>앱 연결 실패</b><p>'+String(e)+'</p></div></div>';
