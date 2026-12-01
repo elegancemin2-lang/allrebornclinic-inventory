@@ -1,0 +1,196 @@
+/* THE KING GYM · Brand UI v2026.12.02
+   Presentation only. No booking, finance, auth or database logic is changed. */
+:root{
+  --bg:#f2f1f2;--card:#fff;--ink:#18171b;--muted:#54525b;--line:#dedbe0;
+  --blue:#b90f2a;--accent:#b90f2a;--red:#bd1630;--purple:#823e50;
+  --v15-surface:#fff;--v15-raised:#f5f3f5;--v15-soft:#f7f3f4;
+  --v15-strong:#9f142b;--v15-border:#dedbe0;--v15-text:#18171b;--v15-dim:#625e66;
+  --shadow:0 8px 26px rgba(16,12,18,.07);
+}
+html[data-theme=dark]{
+  color-scheme:dark;
+  --bg:#0b0b0e;--card:#1b1b20;--ink:#f8f7f8;--muted:#c5c0c8;--line:#403b44;
+  --blue:#dc2845;--accent:#cf1735;--red:#ed415c;--purple:#bf798b;
+  --v15-surface:#1b1b20;--v15-raised:#27242b;--v15-soft:#151417;
+  --v15-strong:#ff7086;--v15-border:#403b44;--v15-text:#f8f7f8;--v15-dim:#c5c0c8;
+  --shadow:0 9px 30px rgba(0,0,0,.24);
+}
+html,body{color:var(--ink);background:var(--bg);font-family:Pretendard,"Noto Sans KR",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body:before{display:none!important}
+::selection{background:#a81331;color:#fff}
+button,a,summary{touch-action:manipulation}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{
+  outline:2px solid #ec4760!important;outline-offset:2px
+}
+:where(.shell,.layout,.main,.workspace,.main-content){min-width:0}
+:where(.card,.mini-metric,.metric,.row,.v12-member,.v34-quick-inline,.panel){
+  border-color:var(--line);box-shadow:var(--shadow)
+}
+:where(.card,.mini-metric,.metric,.v12-member,.v34-quick-inline){background:var(--card);color:var(--ink)}
+:where(.card,.row,.v12-member,.mini-metric,.metric){border-radius:16px}
+:where(.soft,.muted,.inline-note,.hint,.subtle,.caption,.row-main div){color:var(--muted)}
+:where(.row-main b,.section-title h2,.headline h1,.mini-metric b,.metric b){color:var(--ink)}
+/* Brand bar is dark in both light and dark modes. */
+.top,html[data-theme=dark] .top{
+  background:linear-gradient(115deg,#0d0c0f 0%,#1d1117 65%,#340b17 100%)!important;
+  border-bottom:1px solid #6b2636!important;color:#faf9fa!important;
+}
+.top .brand,.top .brand b,.top .brand span,.top .usertext{color:#faf9fa!important}
+.top .mark,.top .brand>.mark,html[data-theme=dark] .top .mark{
+  background:linear-gradient(145deg,#f03a55,#a30725)!important;
+  color:#fff!important;box-shadow:0 3px 12px #a2072550!important;
+}
+.top .iconbtn,.top .rolepill,html[data-theme=dark] .top .iconbtn{
+  background:#231d24!important;color:#fff!important;border:1px solid #67505a!important;
+  box-shadow:none!important
+}
+.top .iconbtn svg,.top .iconbtn i{color:#fff;stroke:currentColor}
+.top .iconbtn:hover{background:#40212b!important}
+.top .rolepill{color:#ffccd4!important}
+/* Main surfaces and contrast-safe controls. */
+.btn,.btn.sm{font-weight:750;letter-spacing:-.15px}
+.btn.blue,.btn.red,.btn.primary,.btn.accent,.accent,.btn.blue:hover{
+  background:linear-gradient(145deg,#d61c3a,#a30927)!important;
+  color:#fff!important;border:1px solid #e3314b!important;
+  box-shadow:0 3px 10px #a80d2d18!important
+}
+.btn.blue :is(span,b,i,svg),.btn.red :is(span,b,i,svg){color:inherit!important}
+.btn.secondary,.btn:not(.blue):not(.red):not(.primary):not(.accent),
+.v34-quick-top button{
+  background:var(--v15-raised)!important;color:var(--ink)!important;
+  border:1px solid var(--line)!important
+}
+.btn.secondary:hover,.v34-quick-top button:hover{
+  background:var(--v15-soft)!important;border-color:#af5164!important
+}
+.btn:disabled{opacity:.54!important}
+html[data-theme=dark] :is(.card,.row,.panel,.v12-member,.mini-metric,.metric,.v34-quick-inline){
+  background:var(--v15-surface)!important;color:var(--ink)!important;border-color:var(--line)!important
+}
+html[data-theme=dark] :is(.row-main b,.row>b,.row strong,.row span,.card h2,.section-title h2){
+  color:var(--ink)!important
+}
+html[data-theme=dark] :is(.row-main div,.row-main small,.soft,.muted,.inline-note,.hint){
+  color:var(--muted)!important
+}
+/* This resolves the washed-out white schedule cards in dark mode. */
+.v12-mobile-agenda .row,
+html[data-theme=dark] .v12-mobile-agenda .row{
+  background:var(--v15-raised)!important;color:var(--ink)!important;
+  border:1px solid var(--line)!important;box-shadow:none!important;
+  border-radius:15px!important;min-height:72px;padding:12px 14px!important
+}
+.v12-mobile-agenda .row>b{color:var(--ink)!important;font-size:15px!important;font-weight:850!important}
+.v12-mobile-agenda .row-main b{color:var(--ink)!important;font-size:15px!important;font-weight:850!important}
+.v12-mobile-agenda .row-main div{color:var(--muted)!important;font-size:12px!important}
+.v12-mobile-agenda .row .badge.blue,.badge.blue{
+  background:#f9e2e7!important;color:#a00a28!important;
+  border:1px solid #dd889a!important;font-weight:800!important
+}
+html[data-theme=dark] .v12-mobile-agenda .row .badge.blue,
+html[data-theme=dark] .badge.blue{
+  background:#471725!important;color:#fff5f7!important;border:1px solid #e83d5a!important
+}
+html[data-theme=dark] .badge.green{background:#143627!important;color:#a4efbd!important}
+html[data-theme=dark] .badge.pending{background:#473318!important;color:#ffe1a5!important}
+html[data-theme=dark] .badge.red{background:#531f2b!important;color:#ffbdc9!important}
+/* Date bar and agenda headers */
+.cal-card,.cal-tools,.cal-note,.v30-day-stats,.v12-title-row{color:var(--ink)}
+.cal-note,.cal-note span,.v30-timetable-guide{color:var(--muted)!important}
+.v12-title-row .soft{color:var(--ink)!important;font-size:13px!important;font-weight:780!important}
+.v12-title-row>.btn,.v12-title-row>button.btn{min-height:38px}
+.v30-day-stats .v30-count{background:var(--v15-raised)!important;color:var(--ink)!important;border:1px solid var(--line)}
+.cal-tools select,.cal-tools input,.month-picker input,.people-toolbar input,.people-toolbar select,
+.field input,.field select,.field textarea,input[type=date],input[type=time],input[type=number],
+textarea,select{
+  background:var(--card)!important;color:var(--ink)!important;
+  border:1px solid var(--line)!important;accent-color:var(--accent)
+}
+input::placeholder,textarea::placeholder{color:var(--muted)!important;opacity:.84!important}
+input:focus,textarea:focus,select:focus{border-color:#d33750!important;box-shadow:0 0 0 2px #cf173524!important}
+.segmented,.workspace-tabs{background:var(--v15-raised)!important;border-color:var(--line)!important}
+.segmented button{color:var(--muted)!important}
+.segmented button.active,.workspace-tabs .active{
+  background:var(--accent)!important;color:#fff!important
+}
+html[data-theme=dark] .cal-tools,html[data-theme=dark] .cal-card{
+  background:var(--v15-surface)!important;color:var(--ink)!important
+}
+.cal-scroll{border-color:var(--line)!important;scrollbar-color:#965062 transparent}
+.cal-head,.cal-time,.cal-col,.cal-grid,.cal-cell,.cal-day-head{
+  background:var(--card)!important;color:var(--ink)!important;border-color:var(--line)!important
+}
+.slot{background:var(--v15-raised)!important;color:var(--muted)!important;border-color:var(--line)!important}
+.slot.open{background:var(--v15-soft)!important;color:var(--ink)!important}
+.slot.open:hover{background:#f1dfe4!important}
+html[data-theme=dark] .slot.open:hover{background:#39222a!important}
+.cal-event.scheduled{background:#f9e2e8!important;color:#90152c!important;border:1px solid #dc8c9d!important}
+html[data-theme=dark] .cal-event.scheduled{background:#4f1e2e!important;color:#fff1f4!important;border-color:#b73751!important}
+html[data-theme=dark] .cal-event.completed{background:#17382a!important;color:#d1f5de!important;border-color:#427e5f!important}
+html[data-theme=dark] .cal-event.pending{background:#513b21!important;color:#ffe4b2!important;border-color:#b58947!important}
+html[data-theme=dark] .cal-event.block,
+html[data-theme=dark] .cal-event.busy{background:#323036!important;color:#e4e0e8!important;border-color:#5b5560!important}
+.cal-event b{color:inherit!important}
+.cal-event .event-time{color:inherit!important;opacity:.9!important}
+/* App navigation and selected states. */
+.side,.bottom{background:var(--card)!important;border-color:var(--line)!important}
+.navbtn,.bottom button{color:var(--muted)!important}
+.navbtn.active,.bottom button.active,
+html[data-theme=dark] .navbtn.active,html[data-theme=dark] .bottom button.active{
+  background:linear-gradient(150deg,#c71533,#8f0924)!important;color:#fff!important;
+  border:1px solid #dc2641!important;box-shadow:none!important
+}
+.bottom button.active svg,.bottom button.active .v12-icon,
+.navbtn.active svg{color:#fff!important;stroke:currentColor!important}
+html[data-theme=dark] .side,
+html[data-theme=dark] .bottom{background:#171519!important;border-color:#3b2b32!important}
+html[data-theme=dark] .bottom button:not(.active){color:#ccc5ce!important}
+html[data-theme=dark] .navbtn:not(.active){color:#d0c8d2!important}
+.bottom{padding-bottom:max(5px,env(safe-area-inset-bottom))!important}
+/* Secondary lists, tables, dialogs, badges, KPIs and quick actions. */
+:where(.v12-member,.v15-directory-card,.v16-hero,.v19-change,.v21-panel,.v34-quick-inline){
+  border-color:var(--line)!important
+}
+:where(.v34-quick-inline,.v19-balance-summary>div,.v15-directory-summary>div,.v30-count){
+  background:var(--v15-raised)!important;color:var(--ink)!important
+}
+table,th,td{border-color:var(--line)!important}
+th{color:var(--muted)!important}
+td{color:var(--ink)}
+html[data-theme=dark] :is(.pay-head,.sale-summary,.notice,.v12-meal-empty,th){
+  color:var(--ink)!important;background:var(--v15-soft)!important
+}
+.modal{background:#09060db8!important}
+.sheet,.modal-content,.loginbox{
+  background:var(--card);color:var(--ink);border-color:var(--line)!important
+}
+.sheet-head,.sheet-foot{border-color:var(--line)!important}
+.v21-quick-footer{background:var(--card)!important;border-color:var(--line)!important}
+.v12-member-actions .btn{min-height:38px}
+:where(.kpi,.mini-metric,.metric) small{color:var(--muted)!important}
+.v32-home-hero,.v33-cover,.v33-home-showcase{
+  border-color:#702d3b!important
+}
+:where(.v33-cover,.v33-home-showcase,.v32-home-hero) :is(b,h2,p,small,span){
+  color:inherit
+}
+/* Keep semantic statuses readable; do not recolor success/warning as red. */
+.badge{font-size:11px;font-weight:750}
+.badge.orange{background:#fff0cf;color:#774900}
+.badge.green{background:#e1f4e8;color:#23683f}
+/* Mobile: readable touch targets without wasteful vertical padding. */
+@media(max-width:760px){
+  .top{min-height:61px}
+  .bottom{background:#171519!important;border-top:1px solid #4b2b36!important}
+  .bottom button:not(.active){color:#f0e6eb!important}
+  .bottom button.active{border-radius:14px!important}
+  .v12-mobile-agenda .row{gap:10px;padding:11px 12px!important}
+  .v12-mobile-agenda .row .badge{font-size:10px!important;padding:7px 9px!important;white-space:nowrap}
+  .v12-title-row{gap:8px}
+  .cal-note{font-size:12px!important}
+  .row-main div{white-space:normal;overflow-wrap:anywhere}
+  .btn.sm{min-height:36px}
+}
+@media(prefers-reduced-motion:reduce){
+  .btn,.card,.row{transition:none!important;animation:none!important}
+}
