@@ -22,7 +22,9 @@ html,body{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSystemFont,
    let h=await r.text();
    // Inject the brand stylesheet last; app behavior remains unchanged.
    const brandLink='<link rel="stylesheet" href="/tk-brand.css?v=20261202-2">';
-   if(h.includes('</head>'))h=h.replace('</head>',brandLink+'</head>');
+   // Calendar geometry: one 30-minute row = 40px, matching event/now/scroll calculations.
+   const calendarFix='<style id="tk-calendar-alignment-v1">.cal-grid > .cal-axis > .axis-tick,.cal-grid > .cal-col > .slot{box-sizing:border-box!important;height:40px!important;min-height:40px!important;max-height:40px!important;flex:none!important}.cal-grid > .cal-col{height:auto!important;min-height:0!important}.cal-grid > .cal-head{align-self:stretch!important}</style>';
+   if(h.includes('</head>'))h=h.replace('</head>',brandLink+calendarFix+'</head>');
    h=h.replace('name="theme-color" content="#f5f5f7"',
                'name="theme-color" content="#0d0b0f"');
    document.open(); document.write(h); document.close();
