@@ -683,18 +683,25 @@ function formatAlertDetail({kind,detail}){
  return text;
 }
 function alertsData(kind=$('alertKind')?.value||'all'){
- let arr=alertEvents.filter(a=>a.status==='OPEN').map(a=>({kind:a.kind,title:a.title,text:formatAlertDetail(a),action:alertActionForEvent(a),raw:a}));
+ let arr=alertEvents.filter(a=>a.status==='OPEN').map(a=>({kind:a.kind,title:a.title,text:formatAlertDetail(a),expiryDate:a.expiry_date,action:alertActionForEvent(a),raw:a}));
  if(!arr.length){
   let today=localTodayISO();
-  products.forEach(p=>{let qty=productQty(p.id),min=gradeStockThreshold(p),ex=productNearestExpiry(p.id);if(qty<min)arr.push({kind:'저재고',title:p.name,text:`현재 ${fmt(qty)} / 기준 ${fmt(min)}`,action:`openPurchase('${p.id}')`});if(ex&&daysUntil(ex)<=expiryAlertDays(p))arr.push({kind:'유통기한',title:p.name,text:`${ex} · ${daysUntil(ex)}일 남음`,action:`openProductDetail('${p.id}')`})});
+  products.forEach(p=>{let qty=productQty(p.id),min=gradeStockThreshold(p),ex=productNearestExpiry(p.id);if(qty<min)arr.push({kind:'저재고',title:p.name,text:`현재 ${fmt(qty)} / 기준 ${fmt(min)}`,action:`openPurchase('${p.id}')`});if(ex&&daysUntil(ex)<=expiryAlertDays(p))arr.push({kind:'유통기한',title:p.name,text:`${ex} · ${daysUntil(ex)}일 남음`,expiryDate:ex,action:`openProductDetail('${p.id}')`})});
   purchases.forEach(r=>{let p=byId(products,r.product_id);if(r.status==='PENDING_APPROVAL')arr.push({kind:'승인대기',title:p?.name||'-',text:`${fmt(r.requested_qty)}개 구매요청`,action:`showPage('purchase')`});if(r.due_date&&r.due_date<today&&!['DONE','REJECTED','CANCELLED'].includes(r.status))arr.push({kind:'입고지연',title:p?.name||'-',text:`예상입고일 ${r.due_date} 경과`,action:`showPage('purchase')`})})
  }
  return kind==='all'?arr:arr.filter(a=>a.kind===kind)
 }
+function orderCurrentAlertsByExpiry(alerts){
+ const expiryDate=alert=>alert.expiryDate||alert.text.match(/^\d{4}-\d{2}-\d{2}\b/)?.[0]||'9999-12-31';
+ const expiryAlerts=alerts.filter(alert=>alert.kind==='유통기한')
+  .sort((left,right)=>expiryDate(left).localeCompare(expiryDate(right)));
+ let nextExpiry=0;
+ return alerts.map(alert=>alert.kind==='유통기한'?expiryAlerts[nextExpiry++]:alert);
+}
 function renderAlerts(){
  if(!$('alertsBody'))return;
  if(alertTab==='current'){
-  let arr=alertsData();
+  const arr=orderCurrentAlertsByExpiry(alertsData());
   $('alertsBody').innerHTML=arr.map(a=>`<div class="alert-item"><span class="alert-dot"></span><div style="flex:1"><strong>${esc(a.kind)}${a.raw?.stage?` · ${esc(a.raw.stage)}`:''} · ${esc(a.title)}</strong><div class="muted small">${esc(a.text)}</div></div><button class="primary" onclick="${a.action}">${a.kind==='저재고'?'구매요청':a.kind==='승인대기'?'구매관리':a.raw?.stage==='만료'?'폐기처리':'상세보기'}</button></div>`).join('')||'<div class="notice">현재 확인할 알림이 없습니다.</div>'
  }else{
   let arr=alertHistoryVisible().sort((a,b)=>String(b.first_seen_at).localeCompare(String(a.first_seen_at)));

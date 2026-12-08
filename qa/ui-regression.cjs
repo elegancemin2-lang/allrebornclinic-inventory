@@ -35,30 +35,45 @@ async function main(){
  await page.evaluate(()=>openTransaction('USE','p1'));await page.locator('#useLotCards .use-lot-card').first().waitFor();await page.locator('#txQty').fill('1');const writes=await page.evaluate(()=>__clinicMock.calls.filter(c=>c.name==='record_inventory_transaction_v18').length);await page.evaluate(()=>Promise.all([submitTransaction('USE'),submitTransaction('USE')]));assert.equal(await page.evaluate(()=>__clinicMock.calls.filter(c=>c.name==='record_inventory_transaction_v18').length),writes+1);pass('simultaneous submit produces one inventory write');
  await page.evaluate(()=>openScanHub('TEST-001'));await page.waitForFunction(()=>document.getElementById('modalBody').textContent.includes('레스틸렌'));await page.keyboard.press('Escape');pass('registered barcode lookup');
  await page.evaluate(()=>openPurchase('p8'));await page.locator('#prQty').fill('10');await page.locator('#modalFoot .primary').click();await page.locator('#modal').waitFor({state:'hidden'});assert.equal(await page.evaluate(()=>purchases.find(p=>p.product_id==='p8').requested_qty),10);pass('purchase request and refresh');
- await page.evaluate(()=>showPage('alerts'));await page.locator('#alertKind').selectOption({label:'유통기한'});await page.evaluate(()=>showPage('dashboard'));assert(await page.locator('#dashboardAlerts').textContent().then(t=>t.includes('저재고')));pass('dashboard alerts independent of alerts-page filter');
- const alertCases=[
-  {kind:'저재고',detail:'현재 8.000 / 기준 10.500 미만 · 2.500개 부족 · 권장구매 3.000개',display:'현재 8 / 기준 10.5 미만 · 2.5개 부족 · 권장구매 3개'},
-  {kind:'유통기한',detail:'2027-12-07 · 364일 남음 · 냉장고실 · 8.000개',display:'2027-12-07 · 364일 남음 · 냉장고실 · 8개'},
-  {kind:'유통기한',detail:'2027-12-01 · 358일 남음 · 데스크 · 1.125개',display:'2027-12-01 · 358일 남음 · 데스크 · 1.125개'},
-  {kind:'승인대기',detail:'5.000개 구매요청',display:'5개 구매요청'},
-  {kind:'입고지연',detail:'예상입고일 2027-12-07 · 3일 초과',display:'예상입고일 2027-12-07 · 3일 초과'},
-  {kind:'유통기한',status:'RESOLVED',detail:'2027-12-01 · 3일 초과 · 데스크 · 0.250개',display:'2027-12-01 · 3일 초과 · 데스크 · 0.25개'}
- ];
+ const alertDetails=page.locator('#alertsBody .alert-item .small');
+ await page.evaluate(()=>showPage('alerts'));
+ await page.locator('#alertKind').selectOption({label:'유통기한'});
+ const fallbackDates=(await alertDetails.allTextContents()).map(text=>text.slice(0,10));
+ assert(fallbackDates.length>1);
+ assert.deepEqual(fallbackDates,[...fallbackDates].sort());
+ await page.evaluate(()=>showPage('dashboard'));
+ assert(await page.locator('#dashboardAlerts').textContent().then(t=>t.includes('저재고')));
+ pass('computed alerts sort by expiry and dashboard alerts ignore the alerts-page filter');
+ const alertCases={
+  lowStock:{kind:'저재고',detail:'현재 8.000 / 기준 10.500 미만 · 2.500개 부족 · 권장구매 3.000개',display:'현재 8 / 기준 10.5 미만 · 2.5개 부족 · 권장구매 3개'},
+  later:{kind:'유통기한',expiryDate:'2027-12-07',detail:'2027-12-07 · 364일 남음 · 냉장고실 · 8.000개',display:'2027-12-07 · 364일 남음 · 냉장고실 · 8개'},
+  legacy:{kind:'유통기한',detail:'2027-12-01 · 358일 남음 · 데스크 · 1.125개',display:'2027-12-01 · 358일 남음 · 데스크 · 1.125개'},
+  approval:{kind:'승인대기',detail:'5.000개 구매요청',display:'5개 구매요청'},
+  delay:{kind:'입고지연',detail:'예상입고일 2027-12-07 · 3일 초과',display:'예상입고일 2027-12-07 · 3일 초과'},
+  resolved:{kind:'유통기한',status:'RESOLVED',expiryDate:'2026-11-30',detail:'2026-11-30 · 8일 초과 · 데스크 · 0.250개',display:'2026-11-30 · 8일 초과 · 데스크 · 0.25개'},
+  expired:{kind:'유통기한',expiryDate:'2026-11-20',detail:'2026-11-20 · 18일 초과 · 주사실 · 105.000개',display:'2026-11-20 · 18일 초과 · 주사실 · 105개'},
+  undated:{kind:'유통기한',detail:'유통기한 미확인 · 데스크 · 1.000개',display:'유통기한 미확인 · 데스크 · 1개'},
+  sameDate:{kind:'유통기한',expiryDate:'2027-12-01',detail:'2027-12-01 · 358일 남음 · 필러방 · 4.000개',display:'2027-12-01 · 358일 남음 · 필러방 · 4개'}
+ };
+ const recordedAlerts=Object.values(alertCases);
  await page.evaluate(async cases=>{
-  __clinicMock.alerts=cases.map(({kind,detail,status='OPEN'},i)=>({kind,detail,status,title:`테스트 알림 ${i+1}`,product_id:'p1',first_seen_at:new Date(Date.now()-i*1000).toISOString()}));
+  __clinicMock.alerts=cases.map(({kind,detail,expiryDate,status='OPEN'},i)=>({kind,detail,status,expiry_date:expiryDate,title:`테스트 알림 ${i+1}`,product_id:'p1',first_seen_at:new Date(Date.now()-i*1000).toISOString()}));
   await reloadAll();
   $('alertKind').value='all';
   showPage('alerts');
- },alertCases);
- const currentCases=alertCases.filter(({status})=>status!=='RESOLVED');
- const alertDetails=page.locator('#alertsBody .alert-item .small');
- assert.deepEqual(await alertDetails.allTextContents(),currentCases.map(({display})=>display));
+ },recordedAlerts);
+ const expiryOrder=[alertCases.expired,alertCases.legacy,alertCases.sameDate,alertCases.later,alertCases.undated];
+ const currentOrder=[alertCases.lowStock,expiryOrder[0],expiryOrder[1],alertCases.approval,alertCases.delay,...expiryOrder.slice(2)];
+ assert.deepEqual(await alertDetails.allTextContents(),currentOrder.map(({display})=>display));
+ await page.locator('#alertKind').selectOption({label:'유통기한'});
+ assert.deepEqual(await alertDetails.allTextContents(),expiryOrder.map(({display})=>display));
+ await page.locator('#alertKind').selectOption('all');
  await page.locator('#alertTabHistory').click();
- assert.deepEqual(await alertDetails.allTextContents(),alertCases.map(({display})=>display));
+ assert.deepEqual(await alertDetails.allTextContents(),recordedAlerts.map(({display})=>display));
  await page.locator('#alertTabCurrent').click();
  await page.evaluate(()=>showPage('dashboard'));
- assert.deepEqual(await page.locator('#dashboardAlerts .alert-copy .small').allTextContents(),currentCases.slice(0,4).map(({kind,display})=>`${kind} · ${display}`));
- pass('alert quantities omit trailing zeros in current alerts, history and dashboard');
+ assert.deepEqual(await page.locator('#dashboardAlerts .alert-copy .small').allTextContents(),recordedAlerts.slice(0,4).map(({kind,display})=>`${kind} · ${display}`));
+ pass('current expiry alerts sort by date and alert quantities are formatted across views');
  for(const width of [1440,1280,1024,820,680,390,360]){
   await page.setViewportSize({width,height:950});
   for(const name of ['dashboard','inventory','scan','purchase','history','usage','alerts','count','import','audit','admin']){
