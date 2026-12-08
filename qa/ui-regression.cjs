@@ -36,6 +36,29 @@ async function main(){
  await page.evaluate(()=>openScanHub('TEST-001'));await page.waitForFunction(()=>document.getElementById('modalBody').textContent.includes('레스틸렌'));await page.keyboard.press('Escape');pass('registered barcode lookup');
  await page.evaluate(()=>openPurchase('p8'));await page.locator('#prQty').fill('10');await page.locator('#modalFoot .primary').click();await page.locator('#modal').waitFor({state:'hidden'});assert.equal(await page.evaluate(()=>purchases.find(p=>p.product_id==='p8').requested_qty),10);pass('purchase request and refresh');
  await page.evaluate(()=>showPage('alerts'));await page.locator('#alertKind').selectOption({label:'유통기한'});await page.evaluate(()=>showPage('dashboard'));assert(await page.locator('#dashboardAlerts').textContent().then(t=>t.includes('저재고')));pass('dashboard alerts independent of alerts-page filter');
+ const alertCases=[
+  {kind:'저재고',detail:'현재 8.000 / 기준 10.500 미만 · 2.500개 부족 · 권장구매 3.000개',display:'현재 8 / 기준 10.5 미만 · 2.5개 부족 · 권장구매 3개'},
+  {kind:'유통기한',detail:'2027-12-07 · 364일 남음 · 냉장고실 · 8.000개',display:'2027-12-07 · 364일 남음 · 냉장고실 · 8개'},
+  {kind:'유통기한',detail:'2027-12-01 · 358일 남음 · 데스크 · 1.125개',display:'2027-12-01 · 358일 남음 · 데스크 · 1.125개'},
+  {kind:'승인대기',detail:'5.000개 구매요청',display:'5개 구매요청'},
+  {kind:'입고지연',detail:'예상입고일 2027-12-07 · 3일 초과',display:'예상입고일 2027-12-07 · 3일 초과'},
+  {kind:'유통기한',status:'RESOLVED',detail:'2027-12-01 · 3일 초과 · 데스크 · 0.250개',display:'2027-12-01 · 3일 초과 · 데스크 · 0.25개'}
+ ];
+ await page.evaluate(async cases=>{
+  __clinicMock.alerts=cases.map(({kind,detail,status='OPEN'},i)=>({kind,detail,status,title:`테스트 알림 ${i+1}`,product_id:'p1',first_seen_at:new Date(Date.now()-i*1000).toISOString()}));
+  await reloadAll();
+  $('alertKind').value='all';
+  showPage('alerts');
+ },alertCases);
+ const currentCases=alertCases.filter(({status})=>status!=='RESOLVED');
+ const alertDetails=page.locator('#alertsBody .alert-item .small');
+ assert.deepEqual(await alertDetails.allTextContents(),currentCases.map(({display})=>display));
+ await page.locator('#alertTabHistory').click();
+ assert.deepEqual(await alertDetails.allTextContents(),alertCases.map(({display})=>display));
+ await page.locator('#alertTabCurrent').click();
+ await page.evaluate(()=>showPage('dashboard'));
+ assert.deepEqual(await page.locator('#dashboardAlerts .alert-copy .small').allTextContents(),currentCases.slice(0,4).map(({kind,display})=>`${kind} · ${display}`));
+ pass('alert quantities omit trailing zeros in current alerts, history and dashboard');
  for(const width of [1440,1280,1024,820,680,390,360]){
   await page.setViewportSize({width,height:950});
   for(const name of ['dashboard','inventory','scan','purchase','history','usage','alerts','count','import','audit','admin']){
