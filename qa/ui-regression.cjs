@@ -6,7 +6,7 @@ const mock=fs.readFileSync(path.join(__dirname,'mock-backend.js'),'utf8');
 let server,browser,passed=[];
 function pass(name){passed.push(name);console.log('PASS',name)}
 async function main(){
- server=http.createServer((req,res)=>{let pathname=decodeURIComponent(req.url.split('?')[0]);let target=path.join(root,pathname==='/'?'index.html':pathname);if(pathname.startsWith('/__qa-fonts/')&&process.env.CLINIC_QA_FONTS){target=path.join(process.env.CLINIC_QA_FONTS,'files',path.basename(pathname));res.setHeader('Content-Type','font/woff2');return fs.existsSync(target)?res.end(fs.readFileSync(target)):res.writeHead(404).end()}if(!target.startsWith(root)||!fs.existsSync(target)){res.writeHead(404);return res.end()}res.setHeader('Content-Type',target.endsWith('.js')?'text/javascript':target.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(target))}).listen(0,'127.0.0.1');
+ server=http.createServer((req,res)=>{let pathname=decodeURIComponent(req.url.split('?')[0]);let target=path.join(root,pathname==='/'?'index.html':pathname);if(pathname.startsWith('/__qa-fonts/')&&process.env.CLINIC_QA_FONTS){target=path.join(process.env.CLINIC_QA_FONTS,'files',path.basename(pathname));res.setHeader('Content-Type','font/woff2');return fs.existsSync(target)?res.end(fs.readFileSync(target)):res.writeHead(404).end()}if(!target.startsWith(root)||!fs.existsSync(target)){res.writeHead(404);return res.end()}const types={'.js':'text/javascript','.css':'text/css','.jpg':'image/jpeg'};res.setHeader('Content-Type',types[path.extname(target)]||'text/html');res.end(fs.readFileSync(target))}).listen(0,'127.0.0.1');
  await new Promise(r=>server.once('listening',r));
  let executablePath=process.env.CHROMIUM_EXECUTABLE,args=['--no-sandbox'];
  if(!executablePath&&process.env.CLINIC_CHROMIUM_PACKAGE){const module=require(path.join(process.env.CLINIC_CHROMIUM_PACKAGE,'build/index.js'));const binary=module.default||module;executablePath=await binary.executablePath();args=binary.args}
@@ -24,6 +24,41 @@ async function main(){
  await page.locator('#loginPw').press('Enter');await page.locator('#appView:not(.hide)').waitFor();await page.waitForFunction(()=>document.getElementById('kProducts').textContent==='8');pass('Enter login, password toggle and session flow');
  const uuids=await page.evaluate(()=>Array.from({length:100},()=>uid()));assert.equal(new Set(uuids).size,100);assert(uuids.every(x=>/^[\da-f]{8}-[\da-f-]{27}$/i.test(x)));pass('unique operation IDs without recursion');
  await page.screenshot({path:path.join(output,'dashboard-desktop.png')});
+ assert.equal(await page.evaluate(async()=>{
+  const background=getComputedStyle(document.querySelector('.dashboard-hero')).backgroundImage;
+  const image=new Image();image.src=background.match(/url\("([^"]+)"\)/)?.[1]||'';
+  await image.decode();
+  return image.naturalWidth;
+ }),1280);
+ const chartDates=await page.evaluate(async()=>{
+  const today=clinicTodayISO(),previous=addDaysISO(-1,today),older=addDaysISO(-9,today);
+  const entry=(id,tx_type,created_at)=>({id,tx_type,created_at,product_id:'p1',quantity:100,actor_profile_id:'qa-admin'});
+  __clinicMock.transactions.push(
+   entry('chart-kst','IN',previous+'T15:00:00Z'),
+   entry('chart-older','DISCARD',older+'T04:00:00Z'),
+   entry('chart-skip','MOVE',today+'T00:00:00Z')
+  );
+  await reloadAll();
+  return {today,older};
+ });
+ const chartDays=page.locator('#activityChart [data-activity-date]');
+ assert.equal(await chartDays.count(),7);
+ assert.equal(await page.locator('#activityTotal b').textContent(),'19');
+ await chartDays.filter({has:page.locator('.activity-stack')}).last().press('Enter');
+ assert.equal(await chartDays.last().getAttribute('aria-pressed'),'true');
+ assert.match(await chartDays.last().getAttribute('aria-label'),new RegExp('^'+chartDates.today+'.*합계 4건$'));
+ await page.locator('#activityRanges [data-range="14"]').click();
+ assert.equal(await chartDays.count(),14);
+ assert.equal(await page.locator('#activityTotal b').textContent(),'20');
+ await page.locator(`#activityChart [data-activity-date="${chartDates.older}"]`).click();
+ assert.match(await page.locator('#activityDayDetail').textContent(),/1건.*입고 0.*사용 0.*폐기 1/);
+ await page.locator('#activityRanges [data-range="7"]').click();
+ assert.equal(await chartDays.last().getAttribute('aria-pressed'),'true');
+ await page.evaluate(async()=>{
+  __clinicMock.transactions=__clinicMock.transactions.filter(tx=>!tx.id.startsWith('chart-'));
+  await reloadAll();
+ });
+ pass('clinic photo loads and activity totals, Seoul date boundaries, keyboard selection, and both ranges are correct');
  for(const name of ['dashboard','inventory','scan','purchase','alerts','history','usage','count','import','audit','admin']){await page.locator(`.nav button[data-page="${name}"]`).click();assert.equal(await page.locator(`#page-${name}`).isVisible(),true)}pass('all eleven desktop pages navigate');
  await page.locator('.nav button[data-page="inventory"]').click();await page.locator('#invQ').fill('레스틸렌');assert.equal(await page.locator('#inventoryBody tr').count(),1);assert.equal(await page.locator('#mobileInventory .inventory-card').count(),1);assert.match(await page.locator('#inventoryFilterChips').textContent(),/레스틸렌/);await page.locator('#inventoryFilterChips button').click();assert.equal(await page.locator('#inventoryBody tr').count(),8);pass('inventory search and filter-chip reset');
  await page.locator('#invCategory').selectOption({label:'의료 소모품'});assert.equal(await page.locator('#inventoryBody tr').count(),4);await page.locator('.filter-controls button').click();await page.locator('#invLocation').selectOption('__UNASSIGNED__');assert.equal(await page.locator('#inventoryBody tr').count(),1);await page.locator('.filter-controls button').click();pass('category and unassigned-location filters');
@@ -72,7 +107,7 @@ async function main(){
  assert.deepEqual(await alertDetails.allTextContents(),recordedAlerts.map(({display})=>display));
  await page.locator('#alertTabCurrent').click();
  await page.evaluate(()=>showPage('dashboard'));
- assert.deepEqual(await page.locator('#dashboardAlerts .alert-copy .small').allTextContents(),recordedAlerts.slice(0,4).map(({kind,display})=>`${kind} · ${display}`));
+ assert.deepEqual(await page.locator('#dashboardAlerts .alert-copy .small').allTextContents(),currentOrder.slice(0,4).map(({display})=>display));
  pass('current expiry alerts sort by date and alert quantities are formatted across views');
  await page.evaluate(async()=>{
   const pid='qa-alert-product';
@@ -105,6 +140,16 @@ async function main(){
  const pill=key=>page.locator(`#alertPeriods [data-period='${key}']`);
  const rows=page.locator('#alertsBody .alert-item');
  assert.deepEqual(await page.locator('#alertPeriods button b').allTextContents(),['7','2','2','4','1']);
+ await page.locator('.nav button[data-page="dashboard"]').click();
+ assert.deepEqual(await page.locator('#dashboardAlertFilters button b').allTextContents(),['2','2','4','1']);
+ assert.equal(await page.locator('#kExpired').textContent(),'2');
+ assert.equal(await page.locator('#kExp7').textContent(),'2');
+ assert.equal(await page.locator('#kExpiryMissing').textContent(),'1');
+ await page.locator('#dashboardAlertFilters [data-dashboard-period="missing"]').click();
+ assert.match(await page.locator('#dashboardAlerts').textContent(),/LOT UNDATED/);
+ await page.locator('.dashboard-metric.metric-near').click();
+ assert.equal(await pill('7').getAttribute('aria-pressed'),'true');
+ pass('dashboard expiry totals and filters open the matching alert center view');
  await pill('7').click();
  assert.equal(await rows.count(),2);
  assert.match(await rows.nth(0).textContent(),/LOT TODAY/);

@@ -183,7 +183,7 @@ input[type="number"]{font-variant-numeric:tabular-nums}
 }
 
 </style>
-<link rel="stylesheet" href="clinic-ui.css?v=20261208-alerts">
+<link rel="stylesheet" href="clinic-ui.css?v=20261208-dashboard">
 </head>
 <body>
 <div id="networkBanner" class="network-banner hide">인터넷 연결 없음 · 저장 작업은 연결 후 다시 시도해주세요.</div>
@@ -248,25 +248,82 @@ input[type="number"]{font-variant-numeric:tabular-nums}
   <div class="content">
    <section id="page-dashboard" class="page">
     <div id="pwBanner" class="notice hide"><b>초기 비밀번호 변경 권장</b><br>현재 초기 계정으로 로그인했습니다. 관리자 → 계정 보안에서 변경할 수 있습니다.</div>
-    <div class="clinic-welcome"><div><div class="eyebrow">YOUR DAILY INVENTORY</div><h2>오늘의 재고를 한눈에.</h2><p id="clinicGreeting">오늘 필요한 재고와 처리할 일을 확인하세요.</p></div><div class="welcome-summary"><div id="clinicDate" class="clinic-date"></div><div class="summary-pills"><span class="summary-pill">등록 품목<b id="kProducts">0</b></span><button class="summary-pill late" onclick="showPage('purchase')">입고 지연<b id="kExp6">0</b></button></div></div></div>
-    <div class="grid4">
-     <button class="kpi clickable" onclick="dashboardDrill('low')"><span class="kpi-icon" data-icon="box"></span><small>저재고 품목</small><b id="kLow">0</b><span class="kpi-hint">발주가 필요한 품목 확인 →</span></button>
-     <button class="kpi clickable" onclick="showPage('alerts')"><span class="kpi-icon" data-icon="clock"></span><small>유통기한 경고</small><b id="kExp3">0</b><span class="kpi-hint">먼저 사용할 재고 확인 →</span></button>
-     <button class="kpi clickable" onclick="dashboardDrill('unassigned')"><span class="kpi-icon" data-icon="pin"></span><small>위치 미지정</small><b id="kStock">0</b><span class="kpi-hint">보관위치를 지정하세요 →</span></button>
-     <button class="kpi clickable" onclick="dashboardDrill('pending')"><span class="kpi-icon" data-icon="purchase"></span><small>승인대기 구매</small><b id="kPurchase">0</b><span class="kpi-hint">구매 진행 상황 확인 →</span></button>
+    <header class="dashboard-hero">
+     <div class="dashboard-hero-copy">
+      <time id="clinicDate"></time>
+      <h2>올리본의원 재고 현황</h2>
+      <div class="dashboard-hero-summary">
+       <span>등록 품목 <b id="kProducts">0</b></span>
+       <button type="button" onclick="showPage('purchase')">입고 지연 <b id="kExp6">0</b></button>
+      </div>
+     </div>
+    </header>
+    <div class="dashboard-metrics" aria-label="재고 확인 항목">
+     <button type="button" class="dashboard-metric metric-expired" onclick="openDashboardAlerts('expired')">
+      <span class="metric-title">유통기한 만료</span><span class="metric-icon" data-icon="clock"></span>
+      <span class="metric-value"><b id="kExpired">0</b> LOT</span>
+     </button>
+     <button type="button" class="dashboard-metric metric-near" onclick="openDashboardAlerts('7')">
+      <span class="metric-title">7일 이내 만료</span><span class="metric-icon" data-icon="bell"></span>
+      <span class="metric-value"><b id="kExp7">0</b> LOT</span>
+     </button>
+     <button type="button" class="dashboard-metric" onclick="dashboardDrill('low')">
+      <span class="metric-title">저재고</span><span class="metric-icon" data-icon="box"></span>
+      <span class="metric-value"><b id="kLow">0</b> 품목</span>
+     </button>
+     <button type="button" class="dashboard-metric metric-missing" onclick="openDashboardAlerts('missing')">
+      <span class="metric-title">유통기한 미등록</span><span class="metric-icon" data-icon="check"></span>
+      <span class="metric-value"><b id="kExpiryMissing">0</b> LOT</span>
+     </button>
     </div>
-    <div class="dashboard-actions" aria-label="빠른 재고 작업">
-     <button class="action-tile featured" onclick="showPage('scan')"><span data-icon="scan"></span><div><strong>바코드 스캔</strong><small>품목 조회 · 바로 작업</small></div></button>
-     <button class="action-tile" onclick="openTransaction('USE')"><span data-icon="use"></span><div><strong>재고 사용</strong><small>사용 수량 기록</small></div></button>
-     <button class="action-tile" onclick="openTransaction('IN')"><span data-icon="in"></span><div><strong>재고 입고</strong><small>새로운 재고 등록</small></div></button>
-     <button class="action-tile" onclick="openTransaction('DISCARD')"><span data-icon="trash"></span><div><strong>재고 폐기</strong><small>폐기 사유 기록</small></div></button>
-     <button class="action-tile" onclick="openPurchase()"><span data-icon="purchase"></span><div><strong>구매요청</strong><small>필요한 품목 요청</small></div></button>
+    <div class="dashboard-shortcuts" aria-label="빠른 재고 작업" role="group">
+     <button type="button" class="shortcut-scan" onclick="showPage('scan')"><span data-icon="scan"></span>바코드 스캔</button>
+     <button type="button" onclick="openTransaction('USE')"><span data-icon="use"></span>재고 사용</button>
+     <button type="button" onclick="openTransaction('IN')"><span data-icon="in"></span>입고</button>
+     <button type="button" onclick="openTransaction('DISCARD')"><span data-icon="trash"></span>폐기</button>
+     <button type="button" onclick="openPurchase()"><span data-icon="purchase"></span>구매요청</button>
     </div>
     <div class="dashboard-detail">
-     <div class="panel"><div class="panel-head"><div><div class="panel-title">이번 주 재고 작업</div><div class="muted small">입고부터 사용까지, 매일의 기록</div></div><button class="ghost" onclick="showPage('history')" aria-label="작업 이력 보기">이력 보기 →</button></div><div class="panel-body"><div class="chart-top"><div id="activityTotal" class="chart-total">0<small>최근 7일 작업 건수</small></div><div class="chart-legend"><span><i style="--legend:#899d80"></i>입고</span><span><i style="--legend:#bd8e75"></i>사용</span><span><i style="--legend:#d3b85d"></i>폐기</span></div></div><div id="activityChart"></div><div class="chart-note" id="activityNote"></div></div></div>
-     <div class="panel"><div class="panel-head"><div><div class="panel-title">지금 확인할 일</div><div class="muted small">필요한 작업을 바로 이어서 처리하세요.</div></div><button class="ghost" onclick="showPage('alerts')">전체보기 →</button></div><div class="panel-body"><div id="dashboardAlerts" class="alert-list"></div></div></div>
+     <section class="panel dashboard-queue" aria-labelledby="dashboardQueueTitle">
+      <div class="panel-head"><h2 class="panel-title" id="dashboardQueueTitle">확인할 알림</h2><button type="button" class="ghost dashboard-link" onclick="openDashboardAlerts()">알림센터 <span data-icon="arrow"></span></button></div>
+      <div class="dashboard-filters" id="dashboardAlertFilters" role="group" aria-label="대시보드 알림 필터">
+       <button type="button" data-dashboard-period="all" aria-pressed="true" onclick="selectDashboardAlerts('all')">전체</button>
+       <button type="button" data-dashboard-period="expired" aria-pressed="false" onclick="selectDashboardAlerts('expired')">만료 <b></b></button>
+       <button type="button" data-dashboard-period="7" aria-pressed="false" onclick="selectDashboardAlerts('7')">7일 <b></b></button>
+       <button type="button" data-dashboard-period="30" aria-pressed="false" onclick="selectDashboardAlerts('30')">30일 <b></b></button>
+       <button type="button" data-dashboard-period="missing" aria-pressed="false" onclick="selectDashboardAlerts('missing')">미등록 <b></b></button>
+      </div>
+      <div id="dashboardAlerts" class="alert-list"></div>
+      <div class="dashboard-queue-footer">
+       <button type="button" class="ghost" onclick="dashboardDrill('unassigned')"><span data-icon="pin"></span>위치 미지정 <b id="kStock">0</b></button>
+       <button type="button" class="ghost" onclick="dashboardDrill('pending')"><span data-icon="purchase"></span>구매 승인 대기 <b id="kPurchase">0</b></button>
+      </div>
+     </section>
+     <section class="panel dashboard-activity" aria-labelledby="dashboardActivityTitle">
+      <div class="panel-head">
+       <h2 class="panel-title" id="dashboardActivityTitle">일별 재고 작업</h2>
+       <div id="activityRanges" class="activity-ranges" role="group" aria-label="작업 집계 기간">
+        <button type="button" data-range="7" aria-pressed="true" onclick="selectActivityRange(7)">7일</button>
+        <button type="button" data-range="14" aria-pressed="false" onclick="selectActivityRange(14)">14일</button>
+       </div>
+      </div>
+      <div class="activity-body">
+       <div class="activity-summary">
+        <div id="activityTotal" class="activity-total"></div>
+        <div class="activity-legend" aria-label="그래프 범례">
+         <span><i data-series="IN"></i>입고</span><span><i data-series="USE"></i>사용</span><span><i data-series="DISCARD"></i>폐기</span>
+        </div>
+       </div>
+       <div id="activityChart"></div>
+       <div id="activityDayDetail" class="activity-day-detail" aria-live="polite"></div>
+       <p class="activity-note">불러온 작업 이력 기준 · 날짜를 눌러 건수 확인</p>
+      </div>
+     </section>
     </div>
-    <div class="panel"><div class="panel-head"><div class="panel-title">최근 재고 작업</div><button class="ghost" onclick="showPage('history')">전체 이력 →</button></div><div class="panel-body table-wrap"><table><thead><tr><th>일시</th><th>작업</th><th>품목</th><th>수량</th><th>처리자</th></tr></thead><tbody id="recentBody"></tbody></table></div></div>
+    <section class="panel dashboard-recent" aria-labelledby="dashboardRecentTitle">
+     <div class="panel-head"><h2 class="panel-title" id="dashboardRecentTitle">최근 재고 작업</h2><button type="button" class="ghost dashboard-link" onclick="showPage('history')">작업 이력 <span data-icon="arrow"></span></button></div>
+     <table><thead><tr><th scope="col">일시</th><th scope="col">작업</th><th scope="col">품목</th><th scope="col" class="recent-qty">수량</th><th scope="col">처리자</th></tr></thead><tbody id="recentBody"></tbody></table>
+    </section>
    </section>
 
    
@@ -506,7 +563,7 @@ input[type="number"]{font-variant-numeric:tabular-nums}
 
 <div id="modal" class="modal hide" onclick="if(event.target===this)closeModal()"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle" tabindex="-1"><div class="sheet-head"><b id="modalTitle"></b><button class="ghost" onclick="closeModal()" aria-label="작업창 닫기">×</button></div><div class="sheet-body" id="modalBody"></div><div class="sheet-foot" id="modalFoot"></div></div></div>
 
-<script src="clinic-ui.js?v=20261208-stock-label"></script>
+<script src="clinic-ui.js?v=20261208-dashboard"></script>
 <script>
 const SB_URL = "https://wjzadmeshuxgsidjlgui.supabase.co";
 const SB_KEY = "sb_publishable_9S_S00tlN42u3tFkwBY7ZQ_pO1G44vP";
@@ -607,8 +664,8 @@ function dateMatchesMode(ts,mode,month,week,day,from,to){
  return true
 }
 const clinicDateFormat=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});
-function clinicTodayISO(){
- const parts=Object.fromEntries(clinicDateFormat.formatToParts(new Date()).map(({type,value})=>[type,value]));
+function clinicTodayISO(date=new Date()){
+ const parts=Object.fromEntries(clinicDateFormat.formatToParts(date).map(({type,value})=>[type,value]));
  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 function daysUntil(dateStr,today=clinicTodayISO()){
@@ -815,10 +872,6 @@ function renderAlerts(){
   let arr=alertHistoryVisible().sort((a,b)=>String(b.first_seen_at).localeCompare(String(a.first_seen_at)));
   $('alertsBody').innerHTML=arr.map(a=>`<div class="alert-item"><span class="alert-dot"></span><div style="flex:1"><strong>${esc(a.kind)} · ${esc(a.title)}</strong><div class="muted small">${esc(displayAlertDetail(a))}</div><div class="tiny muted">발생 ${esc(localDateTime(a.first_seen_at))}${a.resolved_at?` · 해제 ${esc(localDateTime(a.resolved_at))}`:' · 현재 진행중'}</div></div><span class="badge ${a.status==='OPEN'?'b-warn':'b-ok'}">${a.status==='OPEN'?'진행중':'해제'}</span></div>`).join('')||'<div class="notice">조건에 맞는 알림 이력이 없습니다.</div>'
  }
-}
-function renderDashboardAlerts(){
- if(!$('dashboardAlerts'))return;let arr=alertsData('all').slice(0,4);
- $('dashboardAlerts').innerHTML=arr.map(a=>`<div class="alert-item"><span class="alert-kind-icon">${clinicIcon(a.kind==='저재고'?'box':a.kind==='유통기한'?'clock':a.kind==='입고지연'?'in':'purchase')}</span><div class="alert-copy"><strong>${esc(a.title)}</strong><div class="muted small">${esc(a.kind)} · ${esc(a.text)}</div></div><button class="secondary" style="font-size:11px;min-height:32px;padding:6px 9px" onclick="${esc(a.action)}" aria-label="${esc(a.title)} ${a.kind==='저재고'?'구매요청':'확인'}">${a.kind==='저재고'?'구매요청':'확인'} →</button></div>`).join('')||`<div class="empty-state">${clinicIcon('check')}<b>확인할 알림이 없습니다.</b><small>재고와 구매 상황을 이곳에서 확인할 수 있어요.</small></div>`
 }
 function renderUsage(){
  if(!$('usageBody'))return;
@@ -1058,14 +1111,22 @@ function showPage(p){
  if(p==='inventory')renderInventory();if(p==='purchase')renderPurchases();if(p==='history')renderHistory();if(p==='audit')renderAudit();if(p==='admin')renderAdmin();if(p==='usage')renderUsage();if(p==='alerts')renderAlerts();if(p==='count')renderCounts()
 }
 function renderDashboard(){
- $('kProducts').textContent=products.length;
- $('kStock').textContent=unassignedLots().length;
- $('kExp3').textContent=expiryWarningProducts().length;
- $('kExp6').textContent=purchases.filter(r=>r.due_date&&r.due_date<localTodayISO()&&!['DONE','REJECTED','CANCELLED'].includes(r.status)).length;
- $('kLow').textContent=products.filter(p=>productAvailableQty(p.id)<gradeStockThreshold(p)).length;
- $('kPurchase').textContent=purchases.filter(x=>x.status==='PENDING_APPROVAL').length;
- $('recentBody').innerHTML=transactions.slice(0,8).map(t=>{let p=byId(products,t.product_id),u=byId(profiles,t.actor_profile_id);return `<tr><td>${esc(localDateTime(t.created_at))}</td><td><span class="badge ${t.tx_type==='IN'?'b-ok':t.tx_type==='DISCARD'?'b-low':'b-dark'}">${esc(({IN:'입고',USE:'사용',DISCARD:'폐기',INITIAL_STOCK:'초기재고',IMPORT_ADJUST:'재고조정',REVERSAL:'되돌리기',MOVE:'위치이동'})[t.tx_type]||t.tx_type)}</span></td><td>${esc(p?.name||'-')}</td><td>${Number(t.quantity)>0?'+':''}${fmt(t.quantity)}</td><td>${esc((u?.emp_no||'')+' '+(u?.name||''))}</td></tr>`}).join('');
- renderDashboardAlerts();renderClinicDashboard()
+ const today=clinicTodayISO();
+ const late=purchases.filter(r=>r.due_date&&r.due_date<today&&!['DONE','REJECTED','CANCELLED'].includes(r.status)).length;
+ const low=products.filter(p=>productAvailableQty(p.id,today)<gradeStockThreshold(p)).length;
+ const pending=purchases.filter(x=>x.status==='PENDING_APPROVAL').length;
+ $('kProducts').textContent=fmt(products.length);
+ $('kStock').textContent=fmt(unassignedLots().length);
+ $('kExp6').textContent=fmt(late);
+ $('kLow').textContent=fmt(low);
+ $('kPurchase').textContent=fmt(pending);
+ $('recentBody').innerHTML=transactions.slice(0,6).map(t=>{
+  const p=byId(products,t.product_id),u=byId(profiles,t.actor_profile_id);
+  const [date,time]=localDateTime(t.created_at).split(' ');
+  const type=({IN:'입고',USE:'사용',DISCARD:'폐기',INITIAL_STOCK:'초기재고',IMPORT_ADJUST:'재고조정',REVERSAL:'되돌리기',MOVE:'위치이동'})[t.tx_type]||t.tx_type;
+  return `<tr><td class="recent-time"><span>${esc(date)}</span> <span>${esc(time||'')}</span></td><td><span class="badge ${t.tx_type==='IN'?'b-ok':t.tx_type==='DISCARD'?'b-low':'b-dark'}">${esc(type)}</span></td><td class="recent-product">${esc(p?.name||'-')}</td><td class="recent-qty">${Number(t.quantity)>0?'+':''}${fmt(t.quantity)}</td><td class="recent-actor">${esc(u?.name||'-')}<small>${esc(u?.emp_no||'')}</small></td></tr>`;
+ }).join('')||'<tr><td class="recent-empty" colspan="5">아직 작업 이력이 없습니다.</td></tr>';
+ renderClinicDashboard(low+expiryWarningProducts().length+pending+late);
 }
 function refreshInventoryCategoryFilter(){
  let el=$('invCategory');if(!el)return;
