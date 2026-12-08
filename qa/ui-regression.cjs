@@ -74,6 +74,89 @@ async function main(){
  await page.evaluate(()=>showPage('dashboard'));
  assert.deepEqual(await page.locator('#dashboardAlerts .alert-copy .small').allTextContents(),recordedAlerts.slice(0,4).map(({kind,display})=>`${kind} · ${display}`));
  pass('current expiry alerts sort by date and alert quantities are formatted across views');
+ await page.evaluate(async()=>{
+  const pid='qa-alert-product';
+  const p={id:pid,name:'만료 재고 테스트',category:'테스트',active:true,base_unit:'개',expiry_managed:true,stock_sensitivity:'B',package_qty:1};
+  __clinicMock.products.push(p);
+  __clinicMock.products.push({...p,id:'qa-no-expiry',name:'유통기한 관리 제외',expiry_managed:false});
+  const specs=[[-1,'EXPIRED-A',5],[-1,"EXPIRED:B'2",1],[0,'TODAY',2],[7,'DAY-7',1],[8,'DAY-8',1],[30,'DAY-30',1],[31,'DAY-31',1],[null,'UNDATED',1]];
+  const lots=specs.map(([offset,lot_no,quantity])=>({product_id:pid,location_id:'l1',expiry_date:offset==null?null:addDaysISO(offset,clinicTodayISO()),lot_no,quantity}));
+  __clinicMock.lotBalances.push(...lots,{product_id:'qa-no-expiry',location_id:'l1',expiry_date:null,lot_no:'NO-EXPIRY',quantity:3});
+  __clinicMock.alerts=lots.filter(lot=>lot.expiry_date).map(lot=>{
+   const stage=daysUntil(lot.expiry_date)<0?'만료':'1단계 주의';
+   return {kind:'유통기한',status:'OPEN',title:p.name,stage,product_id:pid,location_id:lot.location_id,expiry_date:lot.expiry_date,
+    alert_key:`EXP:${pid}:${lot.expiry_date}:${lot.location_id}:${lot.lot_no}:${stage}`,detail:`${expiryText(lot.expiry_date)} · 냉장고 1 · ${lot.quantity}.000개`,first_seen_at:new Date().toISOString()};
+  });
+  const rpc=sb.rpc.bind(sb);
+  sb.rpc=async(name,args)=>{
+   if(name==='refresh_alert_events'&&window.qaAlertFailure)return {error:{message:'QA refresh failed'}};
+   const response=await rpc(name,args);
+   if(name==='refresh_alert_events'){
+    for(const event of __clinicMock.alerts){
+     const row=__clinicMock.lotBalances.find(lot=>lot.product_id===pid&&lot.lot_no===alertLotNo(event));
+     if(!row||row.quantity<=0)event.status='RESOLVED';
+    }
+   }
+   return response;
+  };
+  await reloadAll();
+  showPage('alerts');
+ });
+ const pill=key=>page.locator(`#alertPeriods [data-period='${key}']`);
+ const rows=page.locator('#alertsBody .alert-item');
+ assert.deepEqual(await page.locator('#alertPeriods button b').allTextContents(),['7','2','2','4','1']);
+ await pill('7').click();
+ assert.equal(await rows.count(),2);
+ assert.match(await rows.nth(0).textContent(),/LOT TODAY/);
+ assert.match(await rows.nth(1).textContent(),/LOT DAY-7/);
+ await pill('30').click();
+ assert.equal(await rows.count(),4);
+ assert.match(await rows.last().textContent(),/LOT DAY-30/);
+ await pill('missing').click();
+ assert.equal(await rows.count(),1);
+ assert.match(await rows.first().textContent(),/미등록.*LOT UNDATED/);
+ await rows.first().getByRole('button',{name:'상세보기'}).click();
+ assert.match(await page.locator('#modalBody').textContent(),/사용 가능 7개/);
+ await page.keyboard.press('Escape');
+ pass('expiry ranges include today and their boundary dates, and missing dates link to the affected product');
+
+ await pill('expired').click();
+ const target=rows.filter({hasText:"LOT EXPIRED:B'2"});
+ await target.getByRole('button',{name:'폐기처리'}).click();
+ assert.equal(await page.locator('#txLotNo').inputValue(),"EXPIRED:B'2");
+ await page.evaluate(async()=>{__clinicMock.lotBalances.reverse();await reloadAll();});
+ assert.equal(await page.evaluate(()=>selectedTxLot('DISCARD').lot_no),"EXPIRED:B'2");
+ await page.locator('#txDiscardReason').selectOption({label:'유통기한 만료'});
+ await page.locator('#txEmpNo').fill('QA001');
+ await page.locator('#modalFoot .danger').click();
+ await page.waitForFunction(()=>!document.querySelector('#alertsBody')?.textContent.includes("EXPIRED:B'2"));
+ assert.equal(await rows.count(),1);
+ assert.equal(await pill('expired').getAttribute('aria-pressed'),'true');
+ assert.equal(await page.evaluate(()=>__clinicMock.lotBalances.find(lot=>lot.lot_no==='EXPIRED-A').quantity),5);
+ assert.equal(await page.evaluate(()=>__clinicMock.lotBalances.find(lot=>lot.lot_no==="EXPIRED:B'2").quantity),0);
+ pass('expiry alert selects the exact LOT after list reordering and refreshes the open list after discard');
+
+ await page.evaluate(()=>{window.qaAlertFailure=true;});
+ await page.getByRole('button',{name:'데이터 새로고침'}).click();
+ await page.waitForFunction(()=>document.getElementById('syncState').textContent.includes('일부 오류'));
+ await page.locator('#alertKind').selectOption({label:'저재고'});
+ const low=rows.filter({hasText:'만료 재고 테스트'});
+ assert.match(await low.textContent(),/사용 가능 7 \/ 기준 10 미만 · 3개 부족 · 총재고 12개/);
+ await page.evaluate(async()=>{
+  window.qaAlertFailure=false;
+  const first=reloadAll(),second=reloadAll();
+  if(first!==second)throw new Error('Second refresh started concurrently.');
+  await second;
+ });
+ assert.match(await page.locator('#syncState').textContent(),/^동기화 /);
+ await page.evaluate(()=>showPage('inventory'));
+ await page.locator('#invStockFilter').selectOption('low');
+ const inventoryRow=page.locator('#inventoryBody tr').filter({hasText:'만료 재고 테스트'});
+ assert.match(await inventoryRow.textContent(),/12사용 가능 7/);
+ assert.match(await inventoryRow.locator('.badge').textContent(),/저재고/);
+ await page.locator('#invStockFilter').selectOption('all');
+ await page.evaluate(()=>{$('alertKind').value='all';changeAlertKind();});
+ pass('failed alert refresh falls back to available-stock calculations, and concurrent refresh requests are queued');
  for(const width of [1440,1280,1024,820,680,390,360]){
   await page.setViewportSize({width,height:950});
   for(const name of ['dashboard','inventory','scan','purchase','history','usage','alerts','count','import','audit','admin']){

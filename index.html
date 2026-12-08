@@ -183,7 +183,7 @@ input[type="number"]{font-variant-numeric:tabular-nums}
 }
 
 </style>
-<link rel="stylesheet" href="clinic-ui.css">
+<link rel="stylesheet" href="clinic-ui.css?v=20261208-alerts">
 </head>
 <body>
 <div id="networkBanner" class="network-banner hide">인터넷 연결 없음 · 저장 작업은 연결 후 다시 시도해주세요.</div>
@@ -289,12 +289,19 @@ input[type="number"]{font-variant-numeric:tabular-nums}
       <div class="toolbar" style="margin-bottom:12px">
         <button id="alertTabCurrent" class="primary" onclick="setAlertTab('current')">현재 알림</button>
         <button id="alertTabHistory" class="secondary" onclick="setAlertTab('history')">알림 이력</button>
-        <select id="alertKind" onchange="renderAlerts()"><option value="all">전체 유형</option><option>저재고</option><option>유통기한</option><option>승인대기</option><option>입고지연</option></select>
+        <select id="alertKind" onchange="changeAlertKind()" aria-label="알림 유형"><option value="all">전체 유형</option><option>저재고</option><option>유통기한</option><option>승인대기</option><option>입고지연</option></select>
         <select id="alertDateMode" class="hide" onchange="toggleAlertDateInputs();renderAlerts()"><option value="all">전체기간</option><option value="month" selected>월조회</option><option value="day">일조회</option><option value="range">기간조회</option></select>
         <input id="alertMonth" class="hide" type="month" onchange="renderAlerts()">
         <input id="alertDay" class="hide" type="date" onchange="renderAlerts()">
         <input id="alertFrom" class="hide" type="date" onchange="renderAlerts()">
         <input id="alertTo" class="hide" type="date" onchange="renderAlerts()">
+      </div>
+      <div id="alertPeriods" class="alert-periods" role="group" aria-label="유통기한 빠른 필터">
+       <button class="secondary" data-period="all" onclick="selectAlertPeriod('all')">전체 기한 <b></b></button>
+       <button class="secondary" data-period="expired" onclick="selectAlertPeriod('expired')">만료 <b></b></button>
+       <button class="secondary" data-period="7" onclick="selectAlertPeriod('7')">7일 이내 <b></b></button>
+       <button class="secondary" data-period="30" onclick="selectAlertPeriod('30')">30일 이내 <b></b></button>
+       <button class="secondary" data-period="missing" onclick="selectAlertPeriod('missing')">미등록 <b></b></button>
       </div>
       <div id="alertsBody" class="alert-list"></div>
     </div>
@@ -499,7 +506,7 @@ input[type="number"]{font-variant-numeric:tabular-nums}
 
 <div id="modal" class="modal hide" onclick="if(event.target===this)closeModal()"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="modalTitle" tabindex="-1"><div class="sheet-head"><b id="modalTitle"></b><button class="ghost" onclick="closeModal()" aria-label="작업창 닫기">×</button></div><div class="sheet-body" id="modalBody"></div><div class="sheet-foot" id="modalFoot"></div></div></div>
 
-<script src="clinic-ui.js"></script>
+<script src="clinic-ui.js?v=20261208-alerts"></script>
 <script>
 const SB_URL = "https://wjzadmeshuxgsidjlgui.supabase.co";
 const SB_KEY = "sb_publishable_9S_S00tlN42u3tFkwBY7ZQ_pO1G44vP";
@@ -599,11 +606,14 @@ function dateMatchesMode(ts,mode,month,week,day,from,to){
  }
  return true
 }
-function daysUntil(dateStr){
+const clinicDateFormat=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});
+function clinicTodayISO(){
+ const parts=Object.fromEntries(clinicDateFormat.formatToParts(new Date()).map(({type,value})=>[type,value]));
+ return `${parts.year}-${parts.month}-${parts.day}`;
+}
+function daysUntil(dateStr,today=clinicTodayISO()){
  if(!dateStr)return 99999;
- const today=new Date();today.setHours(0,0,0,0);
- const d=new Date(dateStr+'T00:00:00');
- return Math.ceil((d-today)/86400000)
+ return (Date.parse(dateStr+'T00:00:00Z')-Date.parse(today+'T00:00:00Z'))/86400000;
 }
 function expiryText(dateStr){
  let d=daysUntil(dateStr);
@@ -619,12 +629,18 @@ function gradeStockThreshold(p){
  return Number(p?.low_stock_threshold||0)
 }
 function shortageInfo(p){
- let q=productQty(p.id),t=gradeStockThreshold(p),short=Math.max(0,t-q),pack=Number(p.package_qty||0);
+ let q=productAvailableQty(p.id),t=gradeStockThreshold(p),short=Math.max(0,t-q),pack=Number(p.package_qty||0);
  let order=pack>0?Math.ceil(short/pack)*pack:short;
  return {q,t,short,order}
 }
 
 function productLots(pid){return lotBalances.filter(x=>x.product_id===pid&&Number(x.quantity)>0)}
+function usableProductLots(pid,today=clinicTodayISO()){
+ return productLots(pid).filter(lot=>!lot.expiry_date||lot.expiry_date>=today);
+}
+function productAvailableQty(pid,today){
+ return usableProductLots(pid,today).reduce((total,lot)=>total+Math.round(Number(lot.quantity)*1000),0)/1000;
+}
 function productNearestExpiry(pid){
  let ex=productLots(pid).map(x=>x.expiry_date).filter(Boolean).sort();return ex[0]||null
 }
@@ -643,8 +659,28 @@ function renderLocationFilter(){
 function expiryAlertDays(p){let s=String(p?.expiry_sensitivity||'').toUpperCase();return s==='A'?548:s==='B'?365:s==='C'?180:90}
 function expiryWarningProducts(){return products.filter(p=>{let ex=productNearestExpiry(p.id);return ex&&daysUntil(ex)<=expiryAlertDays(p)})}
 function unassignedLots(){return lotBalances.filter(x=>Number(x.quantity)>0&&!x.location_id)}
-function alertActionForEvent(a){if(a.kind==='저재고'&&a.product_id)return `openPurchase('${a.product_id}')`;if(a.kind==='유통기한'&&a.product_id){if(a.stage==='만료')return `openTransaction('DISCARD','${a.product_id}')`;return `openProductDetail('${a.product_id}')`}return `showPage('purchase')`}
-let alertTab='current';
+function alertLotNo(a){
+ if(a.lot_no!=null)return a.lot_no;
+ const prefix=`EXP:${a.product_id}:${a.expiry_date}:${a.location_id||'NONE'}:`;
+ const suffix=`:${a.stage}`;
+ if(a.stage&&a.alert_key?.startsWith(prefix)&&a.alert_key.endsWith(suffix))return a.alert_key.slice(prefix.length,-suffix.length);
+ return null;
+}
+function alertActionForEvent(a){
+ const productId=JSON.stringify(a.product_id);
+ if(a.kind==='저재고'&&a.product_id)return `openPurchase(${productId})`;
+ if(a.kind==='유통기한'&&a.product_id){
+  if(a.stage==='만료'&&a.expiry_date){
+   const lot={expiry_date:a.expiry_date,location_id:a.location_id||null,lot_no:alertLotNo(a)};
+   return `openExpiryAlertDiscard(${productId},${JSON.stringify(lot)})`;
+  }
+  return `openProductDetail(${productId})`;
+ }
+ return `showPage('purchase')`;
+}
+let alertTab='current',alertPeriod='all',alertRefreshFailed=false;
+function changeAlertKind(){alertPeriod='all';renderAlerts()}
+function selectAlertPeriod(period){$('alertKind').value='유통기한';alertPeriod=period;renderAlerts()}
 function setAlertTab(tab){alertTab=tab;$('alertTabCurrent').className=tab==='current'?'primary':'secondary';$('alertTabHistory').className=tab==='history'?'primary':'secondary';$('alertDateMode').classList.toggle('hide',tab!=='history');toggleAlertDateInputs();renderAlerts()}
 function toggleAlertDateInputs(){let history=alertTab==='history',m=$('alertDateMode')?.value||'all';['alertMonth','alertDay','alertFrom','alertTo'].forEach(id=>$(id)?.classList.add('hide'));if(!history)return;if(m==='month')$('alertMonth').classList.remove('hide');if(m==='day')$('alertDay').classList.remove('hide');if(m==='range'){$('alertFrom').classList.remove('hide');$('alertTo').classList.remove('hide')}}
 function alertHistoryVisible(){let kind=$('alertKind')?.value||'all',mode=$('alertDateMode')?.value||'all',month=$('alertMonth')?.value||'',day=$('alertDay')?.value||'',from=$('alertFrom')?.value||'',to=$('alertTo')?.value||'';return alertEvents.filter(a=>(kind==='all'||a.kind===kind)&&dateMatchesMode(a.first_seen_at||a.last_seen_at,mode,month,'',day,from,to))}
@@ -667,7 +703,7 @@ function pendingIncoming(pid){
  return purchases.filter(r=>r.product_id===pid&&['APPROVED','ORDERED','PARTIAL_RECEIVED'].includes(r.status)).reduce((s,r)=>s+Math.max(0,Number(r.requested_qty||0)-Number(r.received_qty||0)),0)
 }
 function recommendedOrder(pid,days=30){
- let used=usageQty(pid,days),avg=used/Math.max(1,days),lead=effectiveLeadDays(pid),stock=productQty(pid),incoming=pendingIncoming(pid),safetyDays=7;
+ let used=usageQty(pid,days),avg=used/Math.max(1,days),lead=effectiveLeadDays(pid),stock=productAvailableQty(pid),incoming=pendingIncoming(pid),safetyDays=7;
  let need=Math.max(0,Math.ceil(avg*(lead+safetyDays)-stock-incoming)),p=byId(products,pid),pack=Number(p?.package_qty||0);
  return need>0&&pack>1?Math.ceil(need/pack)*pack:need
 }
@@ -675,42 +711,114 @@ function formatAlertDetail({kind,detail}){
  const text=detail||'';
  const trimQuantity=(_,prefix,quantity)=>prefix+quantity.replace(/0+$/,'').replace(/\.$/,'');
  if(kind==='저재고'){
-  return text.replace(/(^현재 | \/ 기준 | · (?:권장구매 )?)(-?\d+\.\d*0)(?= \/ 기준 | 미만|개(?: 부족|$)|$)/g,trimQuantity);
+  return text.replace(/(^(?:현재|사용 가능) | \/ 기준 | · (?:권장구매 |총재고 )?)(-?\d+\.\d*0)(?= \/ 기준 | 미만|개(?: 부족| · |$)|$)/g,trimQuantity);
  }
  if(kind==='유통기한'||kind==='승인대기'){
   return text.replace(/(^| · )(-?\d+\.\d*0)(?=개(?: 구매요청)?$)/,trimQuantity);
  }
  return text;
 }
-function alertsData(kind=$('alertKind')?.value||'all'){
- let arr=alertEvents.filter(a=>a.status==='OPEN').map(a=>({kind:a.kind,title:a.title,text:formatAlertDetail(a),expiryDate:a.expiry_date,action:alertActionForEvent(a),raw:a}));
- if(!arr.length){
-  let today=localTodayISO();
-  products.forEach(p=>{let qty=productQty(p.id),min=gradeStockThreshold(p),ex=productNearestExpiry(p.id);if(qty<min)arr.push({kind:'저재고',title:p.name,text:`현재 ${fmt(qty)} / 기준 ${fmt(min)}`,action:`openPurchase('${p.id}')`});if(ex&&daysUntil(ex)<=expiryAlertDays(p))arr.push({kind:'유통기한',title:p.name,text:`${ex} · ${daysUntil(ex)}일 남음`,expiryDate:ex,action:`openProductDetail('${p.id}')`})});
-  purchases.forEach(r=>{let p=byId(products,r.product_id);if(r.status==='PENDING_APPROVAL')arr.push({kind:'승인대기',title:p?.name||'-',text:`${fmt(r.requested_qty)}개 구매요청`,action:`showPage('purchase')`});if(r.due_date&&r.due_date<today&&!['DONE','REJECTED','CANCELLED'].includes(r.status))arr.push({kind:'입고지연',title:p?.name||'-',text:`예상입고일 ${r.due_date} 경과`,action:`showPage('purchase')`})})
- }
- return kind==='all'?arr:arr.filter(a=>a.kind===kind)
+function displayAlertDetail(a){
+ const text=formatAlertDetail(a),lotNo=a.kind==='유통기한'?alertLotNo(a):null;
+ return lotNo==null?text:`${text} · LOT ${lotNo||'미등록'}`;
 }
+function expiryAlertStage(p,days){
+ if(days<0)return '만료';
+ if(days>expiryAlertDays(p))return '';
+ switch(String(p.expiry_sensitivity||'').toUpperCase()){
+  case 'A':return days<=180?'3단계 긴급':days<=365?'2단계 주의':'1단계 관심';
+  case 'B':return days<=180?'2단계 긴급':'1단계 주의';
+  case 'C':return '1단계 긴급';
+  default:return '기본 경고';
+ }
+}
+function calculateCurrentAlerts(){
+ const events=[],today=clinicTodayISO();
+ for(const p of products){
+  const {q,t,short,order}=shortageInfo(p);
+  if(q<t){
+   const purchase=order>short?` · 권장구매 ${fmt(order)}개`:'';
+   events.push({kind:'저재고',product_id:p.id,title:p.name,detail:`사용 가능 ${fmt(q)} / 기준 ${fmt(t)} 미만 · ${fmt(short)}개 부족${purchase} · 총재고 ${fmt(productQty(p.id))}개`});
+  }
+  for(const lot of productLots(p.id)){
+   if(!lot.expiry_date)continue;
+   const stage=expiryAlertStage(p,daysUntil(lot.expiry_date,today));
+   if(!stage)continue;
+   const location=byId(locations,lot.location_id)?.name||'위치 미지정';
+   events.push({...lot,lot_no:lot.lot_no||'',kind:'유통기한',stage,title:p.name,detail:`${expiryText(lot.expiry_date)} · ${location} · ${fmt(lot.quantity)}개`});
+  }
+ }
+ for(const r of purchases){
+  const title=byId(products,r.product_id)?.name||'-';
+  if(r.status==='PENDING_APPROVAL')events.push({kind:'승인대기',title,detail:`${fmt(r.requested_qty)}개 구매요청`});
+  if(r.due_date&&r.due_date<today&&!['DONE','REJECTED','CANCELLED'].includes(r.status))events.push({kind:'입고지연',title,detail:`예상입고일 ${r.due_date} 경과`});
+ }
+ return events;
+}
+function currentAlert(a){
+ return {kind:a.kind,title:a.title,text:displayAlertDetail(a),expiryDate:a.expiry_date,action:alertActionForEvent(a),raw:a};
+}
+function alertsData(kind=$('alertKind')?.value||'all'){
+ const stored=alertEvents.filter(a=>a.status==='OPEN');
+ const current=alertRefreshFailed||!stored.length?calculateCurrentAlerts():stored;
+ return current.filter(a=>kind==='all'||a.kind===kind).map(currentAlert);
+}
+function alertExpiryDate(alert){return alert.expiryDate||alert.text.match(/^\d{4}-\d{2}-\d{2}\b/)?.[0]||''}
 function orderCurrentAlertsByExpiry(alerts){
- const expiryDate=alert=>alert.expiryDate||alert.text.match(/^\d{4}-\d{2}-\d{2}\b/)?.[0]||'9999-12-31';
  const expiryAlerts=alerts.filter(alert=>alert.kind==='유통기한')
-  .sort((left,right)=>expiryDate(left).localeCompare(expiryDate(right)));
+  .sort((left,right)=>(alertExpiryDate(left)||'9999-12-31').localeCompare(alertExpiryDate(right)||'9999-12-31'));
  let nextExpiry=0;
  return alerts.map(alert=>alert.kind==='유통기한'?expiryAlerts[nextExpiry++]:alert);
 }
+function expiryPeriodLists(alerts){
+ const lists={all:[],expired:[],7:[],30:[],missing:[]},today=clinicTodayISO();
+ for(const item of alerts){
+  if(item.kind!=='유통기한')continue;
+  lists.all.push(item);
+  const date=alertExpiryDate(item);
+  if(!date)continue;
+  const days=daysUntil(date,today);
+  if(days<0)lists.expired.push(item);
+  else{
+   if(days<=7)lists[7].push(item);
+   if(days<=30)lists[30].push(item);
+  }
+ }
+ for(const lot of lotBalances){
+  if(lot.expiry_date||Number(lot.quantity)<=0)continue;
+  const p=byId(products,lot.product_id);
+  if(!p||!productNeedsExpiry(p.id))continue;
+  const location=byId(locations,lot.location_id)?.name||'위치 미지정';
+  lists.missing.push(currentAlert({...lot,lot_no:lot.lot_no||'',kind:'유통기한',stage:'미등록',title:p.name,detail:`${location} · ${fmt(lot.quantity)}개`}));
+ }
+ lists.missing.sort((a,b)=>a.title.localeCompare(b.title,'ko'));
+ return lists;
+}
 function renderAlerts(){
  if(!$('alertsBody'))return;
+ const kind=$('alertKind').value,periods=$('alertPeriods');
+ const showPeriods=alertTab==='current'&&(kind==='all'||kind==='유통기한');
+ periods.classList.toggle('hide',!showPeriods);
  if(alertTab==='current'){
-  const arr=orderCurrentAlertsByExpiry(alertsData());
-  $('alertsBody').innerHTML=arr.map(a=>`<div class="alert-item"><span class="alert-dot"></span><div style="flex:1"><strong>${esc(a.kind)}${a.raw?.stage?` · ${esc(a.raw.stage)}`:''} · ${esc(a.title)}</strong><div class="muted small">${esc(a.text)}</div></div><button class="primary" onclick="${a.action}">${a.kind==='저재고'?'구매요청':a.kind==='승인대기'?'구매관리':a.raw?.stage==='만료'?'폐기처리':'상세보기'}</button></div>`).join('')||'<div class="notice">현재 확인할 알림이 없습니다.</div>'
+  let arr=orderCurrentAlertsByExpiry(alertsData(kind));
+  if(showPeriods){
+   const lists=expiryPeriodLists(arr);
+   periods.querySelectorAll('[data-period]').forEach(button=>{
+    const key=button.dataset.period;
+    button.querySelector('b').textContent=fmt(lists[key].length);
+    button.setAttribute('aria-pressed',String(kind==='유통기한'&&key===alertPeriod));
+   });
+   if(kind==='유통기한')arr=lists[alertPeriod];
+  }
+  $('alertsBody').innerHTML=arr.map(a=>`<div class="alert-item"><span class="alert-dot"></span><div style="flex:1;min-width:0"><strong>${esc(a.kind)}${a.raw.stage&&a.raw.stage!==a.kind?` · ${esc(a.raw.stage)}`:''} · ${esc(a.title)}</strong><div class="muted small">${esc(a.text)}</div></div><button class="primary" onclick="${esc(a.action)}">${a.kind==='저재고'?'구매요청':a.kind==='승인대기'?'구매관리':a.raw.stage==='만료'&&a.expiryDate?'폐기처리':'상세보기'}</button></div>`).join('')||'<div class="notice">해당 조건의 알림이 없습니다.</div>'
  }else{
   let arr=alertHistoryVisible().sort((a,b)=>String(b.first_seen_at).localeCompare(String(a.first_seen_at)));
-  $('alertsBody').innerHTML=arr.map(a=>`<div class="alert-item"><span class="alert-dot"></span><div style="flex:1"><strong>${esc(a.kind)} · ${esc(a.title)}</strong><div class="muted small">${esc(formatAlertDetail(a))}</div><div class="tiny muted">발생 ${esc(localDateTime(a.first_seen_at))}${a.resolved_at?` · 해제 ${esc(localDateTime(a.resolved_at))}`:' · 현재 진행중'}</div></div><span class="badge ${a.status==='OPEN'?'b-warn':'b-ok'}">${a.status==='OPEN'?'진행중':'해제'}</span></div>`).join('')||'<div class="notice">조건에 맞는 알림 이력이 없습니다.</div>'
+  $('alertsBody').innerHTML=arr.map(a=>`<div class="alert-item"><span class="alert-dot"></span><div style="flex:1"><strong>${esc(a.kind)} · ${esc(a.title)}</strong><div class="muted small">${esc(displayAlertDetail(a))}</div><div class="tiny muted">발생 ${esc(localDateTime(a.first_seen_at))}${a.resolved_at?` · 해제 ${esc(localDateTime(a.resolved_at))}`:' · 현재 진행중'}</div></div><span class="badge ${a.status==='OPEN'?'b-warn':'b-ok'}">${a.status==='OPEN'?'진행중':'해제'}</span></div>`).join('')||'<div class="notice">조건에 맞는 알림 이력이 없습니다.</div>'
  }
 }
 function renderDashboardAlerts(){
  if(!$('dashboardAlerts'))return;let arr=alertsData('all').slice(0,4);
- $('dashboardAlerts').innerHTML=arr.map(a=>`<div class="alert-item"><span class="alert-kind-icon">${clinicIcon(a.kind==='저재고'?'box':a.kind==='유통기한'?'clock':a.kind==='입고지연'?'in':'purchase')}</span><div class="alert-copy"><strong>${esc(a.title)}</strong><div class="muted small">${esc(a.kind)} · ${esc(a.text)}</div></div><button class="secondary" style="font-size:11px;min-height:32px;padding:6px 9px" onclick="${a.action}" aria-label="${esc(a.title)} ${a.kind==='저재고'?'구매요청':'확인'}">${a.kind==='저재고'?'구매요청':'확인'} →</button></div>`).join('')||`<div class="empty-state">${clinicIcon('check')}<b>확인할 알림이 없습니다.</b><small>재고와 구매 상황을 이곳에서 확인할 수 있어요.</small></div>`
+ $('dashboardAlerts').innerHTML=arr.map(a=>`<div class="alert-item"><span class="alert-kind-icon">${clinicIcon(a.kind==='저재고'?'box':a.kind==='유통기한'?'clock':a.kind==='입고지연'?'in':'purchase')}</span><div class="alert-copy"><strong>${esc(a.title)}</strong><div class="muted small">${esc(a.kind)} · ${esc(a.text)}</div></div><button class="secondary" style="font-size:11px;min-height:32px;padding:6px 9px" onclick="${esc(a.action)}" aria-label="${esc(a.title)} ${a.kind==='저재고'?'구매요청':'확인'}">${a.kind==='저재고'?'구매요청':'확인'} →</button></div>`).join('')||`<div class="empty-state">${clinicIcon('check')}<b>확인할 알림이 없습니다.</b><small>재고와 구매 상황을 이곳에서 확인할 수 있어요.</small></div>`
 }
 function renderUsage(){
  if(!$('usageBody'))return;
@@ -727,7 +835,7 @@ function openProductDetail(pid){
  openModal('품목 상세',`
   <div><b style="font-size:20px">${esc(p.name)}</b><div class="muted small">${esc(p.category||'미분류')} · ${esc(p.base_unit||'개')}</div></div>
   <div class="detail-grid" style="margin-top:12px">
-   <div class="detail-card"><small>현재재고</small><b style="display:block;font-size:22px">${fmt(productQty(pid))}</b></div>
+   <div class="detail-card"><small>총재고</small><b style="display:block;font-size:22px">${fmt(productQty(pid))}</b><small>사용 가능 ${fmt(productAvailableQty(pid))}${esc(p.base_unit||'개')}</small></div>
    <div class="detail-card"><small>최근 30일 사용</small><b style="display:block;font-size:22px">${fmt(used30)}</b></div>
    <div class="detail-card"><small>입고예정 / 권장발주</small><b style="display:block;font-size:22px">${fmt(incoming)} / ${fmt(rec)}</b></div>
   </div>
@@ -879,10 +987,26 @@ async function afterSession(){
  document.querySelectorAll('.admin-only').forEach(e=>e.classList.toggle('hide',!isAdmin()));
  await reloadAll();togglePurchaseDateInputs();toggleHistDateInput();if(isAdmin())toggleAuditDateInputs();showPage('dashboard')
 }
-async function reloadAll(){
+let reloadInFlight=null,reloadRequested=false;
+function reloadAll(){
  if(!me)return;
+ reloadRequested=true;
+ if(!reloadInFlight){
+  reloadInFlight=(async()=>{
+   try{
+    while(reloadRequested){
+     reloadRequested=false;
+     await fetchInventorySnapshot();
+    }
+   }finally{reloadInFlight=null;}
+  })();
+ }
+ return reloadInFlight;
+}
+async function fetchInventorySnapshot(){
  lastReloadStarted=Date.now();setSyncState('동기화 중...');
- try{await sb.rpc('refresh_alert_events')}catch(e){console.warn('alert refresh',e)}
+ let alertError=null;
+ try{({error:alertError}=await sb.rpc('refresh_alert_events'));}catch(error){alertError=error;}
  const reqs=[
   sb.from('products').select('*').eq('active',true).order('name'),
   sb.from('inventory_product_balances').select('*'),
@@ -898,7 +1022,11 @@ async function reloadAll(){
   sb.from('alert_events').select('*').order('first_seen_at',{ascending:false}).limit(3000)
  ];
  if(isAdmin())reqs.push(sb.from('audit_logs').select('*').order('created_at',{ascending:false}).limit(1000));
- const rs=await Promise.all(reqs),errors=rs.map((x,i)=>x.error?{i,error:x.error}:null).filter(Boolean);
+ const rs=await Promise.all(reqs.map(request=>Promise.resolve(request).catch(error=>({error}))));
+ if(reloadRequested)return;
+ const errors=rs.map((x,i)=>x.error?{i,error:x.error}:null).filter(Boolean);
+ alertRefreshFailed=Boolean(alertError||rs[11].error);
+ if(alertError)errors.push({i:'alert refresh',error:alertError});
  const keep=(i,current)=>rs[i]&&!rs[i].error?(rs[i].data||[]):current;
  products=keep(0,products);balances=keep(1,balances);lotBalances=keep(2,lotBalances);productCodes=keep(3,productCodes);
  transactions=keep(4,transactions);purchases=keep(5,purchases);profiles=keep(6,profiles);locations=keep(7,locations);
@@ -908,13 +1036,19 @@ async function reloadAll(){
  if(errors.length){
   console.error('reload errors',errors);setSyncState(`일부 오류 · ${formatClock()}`,'bad');
   let authErr=errors.some(x=>/jwt|token/i.test(String(x.error?.message||'')));
-  if(authErr)toast('로그인 세션을 확인해주세요.');else toast(`일부 데이터 불러오기 실패 (${errors.length}건) · 기존 화면은 유지합니다.`)
+  if(authErr)toast('로그인 세션을 확인해주세요.');
+  else if(alertError&&errors.length===1)toast('알림 이력 저장이 지연되어 재고 기준으로 현재 알림을 표시합니다.');
+  else toast(`일부 데이터 동기화 실패 (${errors.length}건)`);
  }else{
   lastSyncAt=new Date();setSyncState(`동기화 ${formatClock(lastSyncAt)}`,'good')
  }
  renderLocationFilter();refreshBulkAdminOptions();renderAll()
 }
-function renderAll(){renderDashboard();renderInventory();renderPurchases();renderHistory();if(isAdmin()){renderAudit();renderAdmin()}}
+function renderAll(){
+ renderDashboard();renderInventory();renderPurchases();renderHistory();
+ if(!$('page-alerts').classList.contains('hide'))renderAlerts();
+ if(isAdmin()){renderAudit();renderAdmin();}
+}
 const titles={dashboard:'대시보드',inventory:'재고',purchase:'구매요청',history:'이력',audit:'감사로그',import:'Excel Import',admin:'관리자',scan:'스캔',usage:'사용량 분석',alerts:'알림센터',count:'재고실사'};
 function showPage(p){
  const e=$('page-'+p);if(!e)return;
@@ -928,7 +1062,7 @@ function renderDashboard(){
  $('kStock').textContent=unassignedLots().length;
  $('kExp3').textContent=expiryWarningProducts().length;
  $('kExp6').textContent=purchases.filter(r=>r.due_date&&r.due_date<localTodayISO()&&!['DONE','REJECTED','CANCELLED'].includes(r.status)).length;
- $('kLow').textContent=products.filter(p=>productQty(p.id)<gradeStockThreshold(p)).length;
+ $('kLow').textContent=products.filter(p=>productAvailableQty(p.id)<gradeStockThreshold(p)).length;
  $('kPurchase').textContent=purchases.filter(x=>x.status==='PENDING_APPROVAL').length;
  $('recentBody').innerHTML=transactions.slice(0,8).map(t=>{let p=byId(products,t.product_id),u=byId(profiles,t.actor_profile_id);return `<tr><td>${esc(localDateTime(t.created_at))}</td><td><span class="badge ${t.tx_type==='IN'?'b-ok':t.tx_type==='DISCARD'?'b-low':'b-dark'}">${esc(({IN:'입고',USE:'사용',DISCARD:'폐기',INITIAL_STOCK:'초기재고',IMPORT_ADJUST:'재고조정',REVERSAL:'되돌리기',MOVE:'위치이동'})[t.tx_type]||t.tx_type)}</span></td><td>${esc(p?.name||'-')}</td><td>${Number(t.quantity)>0?'+':''}${fmt(t.quantity)}</td><td>${esc((u?.emp_no||'')+' '+(u?.name||''))}</td></tr>`}).join('');
  renderDashboardAlerts();renderClinicDashboard()
@@ -956,7 +1090,7 @@ function renderInventory(){
   if(locFilter==='__UNASSIGNED__'&&!lots.some(x=>!x.location_id&&Number(x.quantity)>0))return false;
   if(locFilter!=='all'&&locFilter!=='__UNASSIGNED__'&&!lots.some(x=>x.location_id===locFilter&&Number(x.quantity)>0))return false;
   if(stockFilter==='positive'&&qty<=0)return false;
-  if(stockFilter==='low'&&qty>=gradeStockThreshold(p))return false;
+  if(stockFilter==='low'&&productAvailableQty(p.id)>=gradeStockThreshold(p))return false;
   let ex=productNearestExpiry(p.id),days=daysUntil(ex);
   if(expFilter==='3m'&&!(ex&&days<=90))return false;
   if(expFilter==='6m'&&!(ex&&days<=180))return false;
@@ -965,10 +1099,10 @@ function renderInventory(){
  let sort=$('invSort')?.value||'name';
  arr.sort((a,b)=>sort==='qtyAsc'?productQty(a.id)-productQty(b.id):sort==='qtyDesc'?productQty(b.id)-productQty(a.id):a.name.localeCompare(b.name,'ko'));
  $('inventoryBody').innerHTML=arr.map(p=>{
-  let qty=productQty(p.id),threshold=gradeStockThreshold(p),low=qty<threshold,nearest=productNearestExpiry(p.id),nearestText=expiryText(nearest);
+  let qty=productQty(p.id),available=productAvailableQty(p.id),threshold=gradeStockThreshold(p),low=available<threshold,nearest=productNearestExpiry(p.id),nearestText=expiryText(nearest);
   let locs=productLocations(p.id).map(x=>`<span class="loc-chip">${esc(x.id?byId(locations,x.id)?.name||'미등록':'★ 위치 미지정')} <b>${fmt(x.qty)}</b></span>`).join('')||'<span class="muted">재고 없음</span>';
   let categoryText=[p.category,p.subcategory].filter(Boolean).join(' · ')||'미분류';
-  return `<tr><td><button class="ghost" style="padding:0;font-weight:900" onclick="openProductDetail('${p.id}')">${esc(p.name)}</button><div class="tiny muted">${esc(p.base_unit||'개')}</div></td><td>${esc(categoryText)}</td><td>${locs}</td><td><b>${fmt(qty)}</b></td><td>${esc(nearestText)}<div class="tiny muted">${esc(p.expiry_sensitivity?`민감도 ${p.expiry_sensitivity}`:'기본')}</div></td><td>${fmt(threshold)} 미만${p.stock_sensitivity?`<div class="tiny muted">${esc(p.stock_sensitivity)}등급${p.low_stock_override!=null?' · 개별예외':''}</div>`:''}</td><td><span class="badge ${low?'b-low':'b-ok'}">${low?'저재고':'정상'}</span></td><td><div class="actions"><button class="secondary" onclick="openTransaction('USE','${p.id}')">사용</button><button class="secondary" onclick="openTransaction('IN','${p.id}')">입고</button><button class="secondary" onclick="openMove('${p.id}')">위치 지정/이동</button><button class="ghost" onclick="openProductDetail('${p.id}')">상세</button><button class="danger" onclick="openTransaction('DISCARD','${p.id}')">폐기</button><button class="ghost" onclick="openPurchase('${p.id}')">요청</button>${isAdmin()?`<button class="ghost" onclick="openProduct('${p.id}')">설정</button>`:''}</div></td></tr>`
+  return `<tr><td><button class="ghost" style="padding:0;font-weight:900" onclick="openProductDetail('${p.id}')">${esc(p.name)}</button><div class="tiny muted">${esc(p.base_unit||'개')}</div></td><td>${esc(categoryText)}</td><td>${locs}</td><td><b>${fmt(qty)}</b><div class="tiny muted">사용 가능 ${fmt(available)}</div></td><td>${esc(nearestText)}<div class="tiny muted">${esc(p.expiry_sensitivity?`민감도 ${p.expiry_sensitivity}`:'기본')}</div></td><td>${fmt(threshold)} 미만${p.stock_sensitivity?`<div class="tiny muted">${esc(p.stock_sensitivity)}등급${p.low_stock_override!=null?' · 개별예외':''}</div>`:''}</td><td><span class="badge ${low?'b-low':'b-ok'}">${low?'저재고':'정상'}</span></td><td><div class="actions"><button class="secondary" onclick="openTransaction('USE','${p.id}')">사용</button><button class="secondary" onclick="openTransaction('IN','${p.id}')">입고</button><button class="secondary" onclick="openMove('${p.id}')">위치 지정/이동</button><button class="ghost" onclick="openProductDetail('${p.id}')">상세</button><button class="danger" onclick="openTransaction('DISCARD','${p.id}')">폐기</button><button class="ghost" onclick="openPurchase('${p.id}')">요청</button>${isAdmin()?`<button class="ghost" onclick="openProduct('${p.id}')">설정</button>`:''}</div></td></tr>`
  }).join('')||`<tr><td colspan="8" class="muted" style="text-align:center;padding:28px">조건에 맞는 재고가 없습니다.</td></tr>`;
  renderClinicInventory(arr)
 }
@@ -1202,12 +1336,22 @@ function openQuick(){
  const items=[['재고 사용','use','사용 수량을 기록합니다',"openTransaction('USE')"],['재고 입고','in','새로운 재고를 등록합니다',"openTransaction('IN')"],['재고 폐기','trash','폐기 수량과 사유를 기록합니다',"openTransaction('DISCARD')"],['구매요청','purchase','필요한 품목을 요청합니다','openPurchase()'],['바코드 스캔','scan','스캔으로 품목을 찾습니다','openScanHub()']];
  openModal('어떤 작업을 할까요?',`<div class="quick-menu">${items.map(x=>`<button class="action-tile" onclick="closeModal();${x[3]}">${clinicIcon(x[1])}<div><strong>${x[0]}</strong><small>${x[2]}</small></div></button>`).join('')}</div>`,`<button class="secondary" onclick="closeModal()">닫기</button>`)
 }
-function openTransaction(type,pid=''){
+function openExpiryAlertDiscard(pid,lotRef){
+ const matches=txLots(pid,'DISCARD').filter(lot=>lot.expiry_date===lotRef.expiry_date
+  &&(lot.location_id||null)===lotRef.location_id
+  &&(lotRef.lot_no==null||(lot.lot_no||'')===lotRef.lot_no));
+ if(matches.length!==1||daysUntil(lotRef.expiry_date)>=0){
+  toast('알림의 LOT를 확인할 수 없습니다. 알림을 다시 불러옵니다.');
+  return reloadAll();
+ }
+ openTransaction('DISCARD',pid,matches[0]);
+}
+function openTransaction(type,pid='',preferredLot=null){
  let outward=['USE','DISCARD'].includes(type);
  openModal(type==='IN'?'입고':type==='USE'?'사용':'폐기',`
   <input id="txType" type="hidden" value="${type}">
   <div class="field"><label>바코드 / QR / DataMatrix</label><div class="code-row"><input id="txScanCode" placeholder="스캔 또는 코드 입력 후 Enter" onkeydown="if(event.key==='Enter'){event.preventDefault();resolveTxCode()}"><button class="secondary" onclick="resolveTxCode()">코드 조회</button><button class="secondary" onclick="startCameraScan()">카메라</button></div><div id="txCodeResult" class="tiny muted" style="margin-top:5px"></div><div id="scanArea" class="scanbox hide"></div></div>
-  <div class="field"><label>품목</label><select id="txProduct" onchange="updateTxLots('${type}');applyTxDefaultLocation('${type}');renderUseLotCards('${type}')">${optionsProducts(pid)}</select></div>
+  <div class="field"><label>품목</label><select id="txProduct" onchange="updateTxLots('${type}');applyTxDefaultLocation('${type}')">${optionsProducts(pid)}</select></div>
   ${outward?`
     <div id="useProductSummary" class="use-flow-head"></div>
     <div class="field"><label>${type==='USE'?'사용할 재고 선택':'폐기할 재고 선택'}</label><div id="useLotCards" class="use-lot-grid"></div><select id="txLotSelect" class="hide" onchange="applySelectedTxLot('${type}');renderUseLotCards('${type}')"></select><div id="txFefoHint" class="tiny muted" style="margin-top:7px"></div></div>`:''}
@@ -1220,7 +1364,7 @@ function openTransaction(type,pid=''){
   <div class="field"><label>비고</label><textarea id="txMemo" rows="2"></textarea></div>
   ${outward?`<div class="notice">${type==='USE'?'가장 빠른 유통기한의 정상 재고를 자동 선택합니다. 만료 재고는 사용 목록에서 제외됩니다.':'폐기할 위치/유통기한 재고를 선택해주세요.'}</div>`:''}
  `,`<button class="secondary" onclick="closeModal()">취소</button><button class="${type==='DISCARD'?'danger':'primary'}" onclick="submitTransaction('${type}')">${type==='DISCARD'?'폐기 처리':type==='USE'?'사용 완료':'저장'}</button>`);
- if(outward)setTimeout(()=>{updateTxLots(type);renderUseLotCards(type)},0);else setTimeout(()=>applyTxDefaultLocation(type),0);
+ if(outward)updateTxLots(type,preferredLot);else applyTxDefaultLocation(type);
  if(window.matchMedia&&matchMedia('(pointer:fine)').matches)setTimeout(()=>$('txScanCode')?.focus(),80)
 }
 
@@ -1230,55 +1374,66 @@ function applyTxDefaultLocation(type){
  let p=byId(products,$('txProduct').value);if(p?.default_location_id)$('txLocation').value=p.default_location_id
 }
 function txLots(pid,type='USE'){
- return lotBalances.filter(x=>x.product_id===pid&&Number(x.quantity)>0&&(type==='DISCARD'||!x.expiry_date||daysUntil(x.expiry_date)>=0))
+ return (type==='DISCARD'?productLots(pid):usableProductLots(pid))
    .sort((a,b)=>(a.expiry_date||'9999-12-31').localeCompare(b.expiry_date||'9999-12-31'))
+}
+function inventoryLotKey(lot){return JSON.stringify([lot.product_id,lot.expiry_date||null,lot.location_id||null,lot.lot_no||null])}
+function selectedTxLot(type,lots=txLots($('txProduct')?.value,type)){
+ const selected=$('txLotSelect')?.value;
+ return selected?lots.find(lot=>inventoryLotKey(lot)===selected):null;
 }
 function renderUseLotCards(type){
  let pid=$('txProduct')?.value;
  if(!pid||!$('useLotCards'))return;
- let p=byId(products,pid),lots=txLots(pid,type),selIdx=Number($('txLotSelect')?.value||0);
+ let p=byId(products,pid),lots=txLots(pid,type),selected=selectedTxLot(type,lots);
  if($('useProductSummary')){
-  let total=productQty(pid),validUse=txLots(pid,'USE').reduce((s,x)=>s+Number(x.quantity||0),0);
+  let total=productQty(pid),validUse=productAvailableQty(pid);
   $('useProductSummary').innerHTML=`<strong>${esc(p?.name||'-')}</strong><div class="small muted" style="margin-top:4px">총재고 ${fmt(total)}개${type==='USE'?` · 사용가능 ${fmt(validUse)}개`:''}</div>`
  }
  $('useLotCards').innerHTML=lots.map((x,i)=>{
   let loc=byId(locations,x.location_id)?.name||'위치 미지정',exp=x.expiry_date?expiryText(x.expiry_date):'유통기한 미확인';
   let recommended=type==='USE'&&i===0;
-  return `<button type="button" class="use-lot-card ${i===selIdx?'active':''}" aria-pressed="${i===selIdx}" onclick="selectUseLot(${i},'${type}')">
+  return `<button type="button" class="use-lot-card ${x===selected?'active':''}" aria-pressed="${x===selected}" data-lot-key="${esc(inventoryLotKey(x))}" onclick="selectUseLot(this.dataset.lotKey,'${type}')">
     <div class="use-lot-main"><div class="use-lot-title">${esc(loc)} ${recommended?'<span class="badge b-ok">추천</span>':''}</div><div class="use-lot-meta">${esc(exp)}${x.lot_no?` · Lot ${esc(x.lot_no)}`:''}</div></div>
     <div class="use-lot-qty">${fmt(x.quantity)}개</div>
   </button>`
  }).join('')||`<div class="notice">${type==='USE'?'사용 가능한 재고가 없습니다. 만료 재고는 사용 대상에서 제외됩니다.':'폐기 가능한 재고가 없습니다.'}</div>`;renderTransactionPreview()
 }
-function selectUseLot(idx,type){
- if(!$('txLotSelect'))return;
- $('txLotSelect').value=String(idx);
+function selectUseLot(key,type){
+ const select=$('txLotSelect');
+ if(!select)return;
+ if(!Array.from(select.options).some(option=>option.value===key)){
+  const lot=txLots($('txProduct').value,type).find(item=>inventoryLotKey(item)===key);
+  if(lot)return updateTxLots(type,lot);
+  select.value='';
+  applySelectedTxLot(type);
+  renderUseLotCards(type);
+  return toast('재고가 변경되었습니다. LOT를 다시 선택해 주세요.');
+ }
+ select.value=key;
  applySelectedTxLot(type);
  renderUseLotCards(type);
  $('txQty')?.focus()
 }
 
-function updateTxLots(type){
+function updateTxLots(type,preferredLot=null){
  if(!$('txLotSelect'))return;
- let pid=$('txProduct').value,lots=txLots(pid,type);
- $('txLotSelect').innerHTML=lots.map((x,i)=>`<option value="${i}">${x.expiry_date||'미확인'} / ${byId(locations,x.location_id)?.name||'위치 미지정'} / ${fmt(x.quantity)}개</option>`).join('');
- if(lots.length){$('txLotSelect').value='0';applySelectedTxLot(type)}
- else{
-  if($('txExpiry'))$('txExpiry').value='';
-  if($('txLocation'))$('txLocation').value='';
- }
+ const lots=txLots($('txProduct').value,type),select=$('txLotSelect');
+ select.innerHTML=lots.map(lot=>`<option value="${esc(inventoryLotKey(lot))}">${esc(lot.expiry_date||'미확인')} / ${esc(byId(locations,lot.location_id)?.name||'위치 미지정')} / ${fmt(lot.quantity)}개</option>`).join('');
+ select.value=preferredLot?inventoryLotKey(preferredLot):select.options[0]?.value||'';
+ applySelectedTxLot(type);
  renderUseLotCards(type)
 }
 function applySelectedTxLot(type){
- let pid=$('txProduct').value,lots=txLots(pid,type),idx=Number($('txLotSelect')?.value||0),sel=lots[idx];
- if(!sel)return;
- $('txExpiry').value=sel.expiry_date||'';
- $('txLocation').value=sel.location_id||'';
- if($('txLotNo'))$('txLotNo').value=sel.lot_no||'';
- let first=lots[0];
+ const lots=txLots($('txProduct').value,type),sel=selectedTxLot(type,lots);
+ $('txExpiry').value=sel?.expiry_date||'';
+ $('txLocation').value=sel?.location_id||'';
+ $('txLotNo').value=sel?.lot_no||'';
+ if(!sel){$('txFefoHint').textContent='';return;}
+ const first=lots[0];
  if($('txFefoHint')){
   if(type==='USE'){
-   $('txFefoHint').innerHTML=idx===0
+   $('txFefoHint').innerHTML=sel===first
     ? `<b>추천 재고 선택됨</b> · ${esc(byId(locations,sel.location_id)?.name||'위치 미지정')} · ${esc(expiryText(sel.expiry_date))}`
     : `<b>다른 재고 선택됨</b> · 권장: ${esc(byId(locations,first?.location_id)?.name||'위치 미지정')} / ${esc(expiryText(first?.expiry_date))}`
   }else $('txFefoHint').textContent=`선택 재고 ${fmt(sel.quantity)}개`
@@ -1534,10 +1689,10 @@ async function submitTransaction(type){
 
  let selectedLot=null;
  if(['USE','DISCARD'].includes(type)){
-  let lots=txLots(pid,type),idx=Number($('txLotSelect')?.value||0);selectedLot=lots[idx];
-  if(!selectedLot)return alert(type==='USE'?'사용 가능한 재고가 없습니다.':'폐기 가능한 재고가 없습니다.');
+  const lots=txLots(pid,type);selectedLot=selectedTxLot(type,lots);
+  if(!selectedLot)return alert('선택한 재고를 확인할 수 없습니다. LOT를 다시 선택해 주세요.');
   if(qty>Number(selectedLot.quantity))return alert(`선택 재고는 ${fmt(selectedLot.quantity)}개입니다.`);
-  if(type==='USE'&&idx>0&&lots[0]){
+  if(type==='USE'&&lots[0]!==selectedLot){
    let first=lots[0];if(!confirm(`더 빠른 유통기한 재고가 있습니다.\n\n권장: ${byId(locations,first.location_id)?.name||'위치 미지정'} / ${expiryText(first.expiry_date)} / ${fmt(first.quantity)}개\n\n현재 선택한 재고로 사용 처리할까요?`))return
   }
  }
@@ -1550,9 +1705,9 @@ async function submitTransaction(type){
  }
  let key=`transaction-${type}`;if(!beginAction(key,'저장 중...'))return;
  try{
-  const signed=type==='IN'?qty:-qty,lotNo=selectedLot?.lot_no||$('txLotNo')?.value.trim()||null,operator=byId(profiles,actor);
+  const signed=type==='IN'?qty:-qty,lotNo=selectedLot?(selectedLot.lot_no||null):($('txLotNo')?.value.trim()||null),operator=byId(profiles,actor);
   const {error}=await sb.rpc('record_inventory_transaction_v18',{
-   p_product_id:pid,p_tx_type:type,p_quantity:signed,p_expiry_date:exp,p_location_id:loc,p_lot_no:lotNo,
+   p_product_id:pid,p_tx_type:type,p_quantity:signed,p_expiry_date:selectedLot?(selectedLot.expiry_date||null):exp,p_location_id:selectedLot?(selectedLot.location_id||null):loc,p_lot_no:lotNo,
    p_actor_profile_id:actor,p_operator_emp_no:operator?.emp_no||null,p_memo:memo||null,p_discard_reason:discardReason,p_idempotency_key:uid()
   });
   if(error)return alert('저장 실패: '+safeErrorMessage(error));
